@@ -5,3 +5,4 @@
  */
 
 import './architecture/index.js';
+import './controle/index.js';

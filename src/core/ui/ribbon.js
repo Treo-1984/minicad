@@ -95,6 +95,23 @@ export function createRibbon(parts, handlers) {
     return element('label', { class: 'field' }, [option.label, select]);
   }
 
+  function choiceField(option, value) {
+    const select = element(
+      'select',
+      {},
+      option.choices.map((c) => {
+        const opt = element('option', { value: c.value }, [c.label]);
+        opt.selected = c.value === value;
+        return opt;
+      }),
+    );
+    select.addEventListener('change', () => {
+      select.blur();
+      handlers.onOptionChange(option.id, select.value);
+    });
+    return element('label', { class: 'field' }, [option.label, select]);
+  }
+
   function cycleButton(option, value) {
     const shortcut = option.keyLabel ? ` (${option.keyLabel})` : '';
     const button = element('button', { type: 'button', title: `${option.label}${shortcut}` }, [
@@ -108,11 +125,11 @@ export function createRibbon(parts, handlers) {
   }
 
   function renderOptions(tool, values, unitSystem) {
-    const fields = (tool.options ?? []).map((option) =>
-      option.kind === 'length'
-        ? lengthField(option, values[option.id], unitSystem)
-        : cycleButton(option, values[option.id]),
-    );
+    const fields = (tool.options ?? []).map((option) => {
+      if (option.kind === 'length') return lengthField(option, values[option.id], unitSystem);
+      if (option.kind === 'choice') return choiceField(option, values[option.id]);
+      return cycleButton(option, values[option.id]);
+    });
     parts.options.replaceChildren(
       element('span', { class: 'ribbon__tool-name' }, [tool.label]),
       ...(fields.length > 0 ? fields : [element('span', { class: 'ribbon__empty' }, ['Aucune option'])]),

@@ -10,6 +10,7 @@
   --grid-axis: #a3adbb;
   --wall: #4a5563;
   --danger: #d64545;
+  --ctrl: #0f7b6c;
 
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 14px;
@@ -332,6 +333,63 @@ button:hover {
 
 .is-hovered .opening {
   fill: #fde8e8;
+}
+
+/* Contrôle */
+.ctrl__body {
+  fill: #fff;
+  stroke: var(--ctrl);
+  stroke-width: 1.5;
+}
+
+.ctrl__body--controller {
+  fill: #eef4fc;
+}
+
+.ctrl__blade,
+.ctrl__frame,
+.ctrl__coil,
+.ctrl__arrow {
+  stroke: var(--ctrl);
+  stroke-width: 1.5;
+  fill: none;
+}
+
+.ctrl__arrow {
+  stroke-width: 1;
+}
+
+.ctrl__symbol,
+.ctrl__note {
+  fill: var(--ctrl);
+  font-weight: 600;
+}
+
+.ctrl__note--fire {
+  fill: var(--danger);
+}
+
+.ctrl__tag {
+  fill: var(--text);
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 30; /* mm : le halo suit la taille du texte */
+  stroke-linejoin: round;
+}
+
+.ctrl-wire {
+  stroke: var(--ctrl);
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
+}
+
+.is-hovered .ctrl__body,
+.is-hovered.ctrl-wire {
+  stroke: var(--danger);
+}
+
+.is-hovered .ctrl__symbol {
+  fill: var(--danger);
 }
 
 .preview {

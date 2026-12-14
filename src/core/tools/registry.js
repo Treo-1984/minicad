@@ -39,6 +39,13 @@
  * @property {string} [key]         code de touche (ex. 'KeyR')
  * @property {string} [keyLabel]    touche affichée (ex. 'R')
  *
+ * @typedef {object} ChoiceOption   liste de choix nommés (ex. sorte de sonde)
+ * @property {'choice'} kind
+ * @property {string} id
+ * @property {string} label
+ * @property {{ value: string, label: string }[]} choices
+ * @property {string} default
+ *
  * @typedef {object} Tool
  * @property {string} id
  * @property {string} label
@@ -46,7 +53,7 @@
  * @property {string} keyLabel      touche affichée (ex. 'M')
  * @property {string} hint          aide affichée dans la barre d'état
  * @property {boolean} [snaps]      utilise le point accroché (et l'affiche)
- * @property {Array<LengthOption | CycleOption>} [options]
+ * @property {Array<LengthOption | CycleOption | ChoiceOption>} [options]
  * @property {(session: object) => Point | null} [anchor]  point de départ en
  *           cours : sert à l'accrochage et au mode orthogonal
  * @property {(ctx: ToolContext) => void} click
