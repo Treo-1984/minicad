@@ -49,6 +49,17 @@ body {
   font-weight: 600;
 }
 
+.doc-name {
+  margin-left: 0.4rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.doc-name.is-dirty::after {
+  content: ' •';
+  color: var(--accent);
+}
+
 .toolbar__group {
   display: flex;
   align-items: center;

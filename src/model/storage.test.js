@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { addDoor, addWall, createDocument } from './document.js';
-import { loadDocument, parseDocument, saveDocument, STORAGE_KEY } from './storage.js';
+import {
+  loadDocument,
+  loadSession,
+  parseDocument,
+  saveDocument,
+  saveSession,
+  SESSION_KEY,
+  STORAGE_KEY,
+} from './storage.js';
 
 /** Imitation minimale de localStorage. */
 function memoryStorage(initial = {}) {
@@ -45,6 +53,14 @@ describe('storage', () => {
 
   it('refuse une autre version du format', () => {
     expect(parseDocument({ version: 99, elements: [] })).toEqual(createDocument());
+  });
+
+  it('sauvegarde et relit la session', () => {
+    const storage = memoryStorage();
+    expect(loadSession(storage)).toEqual({ fileName: null, dirty: false });
+    saveSession(storage, { fileName: 'Cuisine.minicad', dirty: true });
+    expect(loadSession(storage)).toEqual({ fileName: 'Cuisine.minicad', dirty: true });
+    expect(loadSession(memoryStorage({ [SESSION_KEY]: '[1, 2' }))).toEqual({ fileName: null, dirty: false });
   });
 
   it('signale un stockage plein sans planter', () => {

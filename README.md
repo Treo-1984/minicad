@@ -28,6 +28,7 @@ src/
   geometry/   grille adaptative, accrochage, segments
   model/      plan (lignes, murs, portes, fenêtres), annulation,
               recherche sous le curseur, sauvegarde locale
+  io/         fichiers .minicad : format, ouverture, enregistrement
   view/       transformation de vue, rendu de la grille et du plan
   main.js     état de l'application, outils et événements
 ```
@@ -49,3 +50,12 @@ src/
 | Échap ou clic droit | Terminer la suite de segments |
 | R | Inverser la charnière (outil Porte) |
 | Ctrl+Z / Ctrl+Y | Annuler / Rétablir |
+| Ctrl+O | Ouvrir un plan |
+| Ctrl+S / Ctrl+Maj+S | Enregistrer / Enregistrer sous |
+
+## Fichiers de plan
+
+Les plans s'enregistrent dans des fichiers `.minicad` (du JSON lisible,
+voir `src/io/planFile.js`). Dans Chrome et Edge, l'application garde
+l'accès au fichier ouvert : Ctrl+S le réenregistre sans redemander où.
+Dans les autres navigateurs, « Enregistrer » télécharge le fichier.

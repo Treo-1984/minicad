@@ -63,6 +63,35 @@ export function loadDocument(storage) {
   }
 }
 
+/**
+ * État de la session, gardé avec la copie de travail : nom du fichier
+ * ouvert et présence de modifications non enregistrées.
+ */
+export const SESSION_KEY = 'minicad.session';
+
+/** @param {Storage} storage @returns {{ fileName: string | null, dirty: boolean }} */
+export function loadSession(storage) {
+  try {
+    const data = JSON.parse(storage.getItem(SESSION_KEY));
+    return {
+      fileName: typeof data?.fileName === 'string' && data.fileName ? data.fileName : null,
+      dirty: data?.dirty === true,
+    };
+  } catch {
+    return { fileName: null, dirty: false };
+  }
+}
+
+/** @param {Storage} storage @returns {boolean} false si l'écriture a échoué */
+export function saveSession(storage, session) {
+  try {
+    storage.setItem(SESSION_KEY, JSON.stringify({ fileName: session.fileName, dirty: session.dirty }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** @param {Storage} storage @returns {boolean} false si l'écriture a échoué */
 export function saveDocument(storage, doc) {
   try {

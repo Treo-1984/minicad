@@ -8,7 +8,16 @@
   </head>
   <body>
     <header class="toolbar">
-      <h1 class="toolbar__title">Plan ventilation</h1>
+      <h1 class="toolbar__title">
+        Plan ventilation <span class="doc-name" id="doc-name"></span>
+      </h1>
+
+      <div class="toolbar__group" role="group" aria-label="Fichier">
+        <button type="button" id="btn-new" title="Nouveau plan">Nouveau</button>
+        <button type="button" id="btn-open" title="Ouvrir un plan (Ctrl+O)">Ouvrir…</button>
+        <button type="button" id="btn-save" title="Enregistrer (Ctrl+S)">Enregistrer</button>
+        <button type="button" id="btn-save-as" title="Enregistrer sous (Ctrl+Maj+S)">Enregistrer sous…</button>
+      </div>
 
       <div class="toolbar__group" role="group" aria-label="Outils de dessin">
         <button type="button" class="tool" data-tool="line" title="Ligne (L)"><u>L</u>igne</button>

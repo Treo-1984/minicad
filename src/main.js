@@ -10,10 +10,19 @@
 import { gridSpacing, snapPoint } from './geometry/grid.js';
 import { constrainOrtho, distance, nearestPoint, samePoint } from './geometry/segment.js';
 import {
+  downloadText,
+  pickPlanToOpen,
+  pickSaveTarget,
+  supportsFileHandles,
+  writeToHandle,
+} from './io/fileAccess.js';
+import { displayName, parsePlan, PlanFileError, serializePlan, withPlanExtension } from './io/planFile.js';
+import {
   addDoor,
   addLine,
   addWall,
   addWindow,
+  createDocument,
   ElementType,
   endpoints,
   removeElement,
@@ -21,7 +30,7 @@ import {
 import { canRedo, canUndo, commit, createHistory, redo, undo } from './model/history.js';
 import { hitTest, nearestWall } from './model/hitTest.js';
 import { placeOpening } from './model/opening.js';
-import { loadDocument, saveDocument } from './model/storage.js';
+import { loadDocument, loadSession, saveDocument, saveSession } from './model/storage.js';
 import { formatLength, MM_PER_INCH, UnitSystem } from './units/units.js';
 import { createGridRenderer } from './view/gridRenderer.js';
 import { buildPlanNodes, createPlanRenderer, viewportTransform } from './view/planRenderer.js';
@@ -72,8 +81,18 @@ const toolButtons = [...document.querySelectorAll('.tool')];
 const selThickness = document.getElementById('sel-thickness');
 const selDoorWidth = document.getElementById('sel-door-width');
 const selWindowWidth = document.getElementById('sel-window-width');
+const docName = document.getElementById('doc-name');
+const btnNew = document.getElementById('btn-new');
+const btnOpen = document.getElementById('btn-open');
+const btnSave = document.getElementById('btn-save');
+const btnSaveAs = document.getElementById('btn-save-as');
 
 // --- État de l'application -------------------------------------------------
+
+// Copie de travail restaurée depuis le navigateur (survit au rechargement).
+const restoredDoc = loadDocument(localStorage);
+const restoredSession = loadSession(localStorage);
+
 const state = {
   viewport: createViewport({ scale: 0.1 }), // 0,1 px/mm ≈ 10 m sur 1000 px
   unitSystem: UnitSystem.IMPERIAL,
@@ -84,7 +103,20 @@ const state = {
   spaceDown: false,
   shiftDown: false,
 
-  history: createHistory(loadDocument(localStorage)),
+  history: createHistory(restoredDoc),
+  /** Nom du fichier ouvert (avec extension), ou null pour un plan sans titre. */
+  fileName: restoredSession.fileName,
+  /** Accès au fichier sur le disque (Chrome/Edge), pour réenregistrer sans redemander. */
+  fileHandle: null,
+  /** Version du plan qui correspond au fichier ; null si elle est inconnue. */
+  // Un plan sans titre qui contient des éléments n'a jamais été enregistré.
+  savedDoc:
+    restoredSession.dirty || (!restoredSession.fileName && restoredDoc.elements.length > 0)
+      ? null
+      : restoredDoc,
+  /** Une boîte de dialogue de fichier est ouverte. */
+  busy: false,
+
   tool: Tool.WALL,
   /** Dernier point cliqué d'une suite de lignes ou de murs (mm). */
   chainStart: null,
@@ -142,10 +174,19 @@ function openingCandidate(input) {
 
 // --- Modifications du plan -------------------------------------------------
 
+/** Le plan a-t-il changé depuis le dernier enregistrement ? */
+const isDirty = () => currentDoc() !== state.savedDoc;
+
+/** Garde la copie de travail dans le navigateur. */
+function persist() {
+  saveDocument(localStorage, currentDoc());
+  saveSession(localStorage, { fileName: state.fileName, dirty: isDirty() });
+}
+
 function applyChange(nextDoc) {
   if (nextDoc === currentDoc()) return;
   state.history = commit(state.history, nextDoc);
-  saveDocument(localStorage, nextDoc);
+  persist();
   requestRender();
 }
 
@@ -153,8 +194,112 @@ function setHistory(next) {
   if (next === state.history) return;
   state.history = next;
   state.chainStart = null;
-  saveDocument(localStorage, currentDoc());
+  persist();
   requestRender();
+}
+
+// --- Fichiers : nouveau, ouvrir, enregistrer -------------------------------
+
+/** Remplace le plan courant ; l'historique d'annulation repart à zéro. */
+function loadPlan(doc, fileName, fileHandle) {
+  state.history = createHistory(doc);
+  state.savedDoc = doc;
+  state.fileName = fileName;
+  state.fileHandle = fileHandle;
+  state.chainStart = null;
+  state.viewport = centerOn(state.viewport, planCenter(doc), state.size.width, state.size.height);
+  persist();
+  requestRender();
+}
+
+/** Centre des extrémités du plan (l'origine si le plan est vide). */
+function planCenter(doc) {
+  const points = endpoints(doc);
+  if (points.length === 0) return { x: 0, y: 0 };
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  return {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
+}
+
+function confirmDiscard() {
+  return (
+    !isDirty() ||
+    window.confirm('Le plan contient des modifications non enregistrées. Les abandonner ?')
+  );
+}
+
+/** Empêche d'ouvrir deux boîtes de dialogue de fichier à la fois. */
+async function exclusive(task) {
+  if (state.busy) return;
+  state.busy = true;
+  try {
+    await task();
+  } finally {
+    state.busy = false;
+    requestRender();
+  }
+}
+
+function newPlan() {
+  if (state.busy || !confirmDiscard()) return;
+  loadPlan(createDocument(), null, null);
+}
+
+function openPlan() {
+  return exclusive(async () => {
+    if (!confirmDiscard()) return;
+    let picked;
+    try {
+      picked = await pickPlanToOpen();
+    } catch (error) {
+      window.alert(`Impossible de lire le fichier : ${error.message}`);
+      return;
+    }
+    if (!picked) return; // annulé
+
+    try {
+      const { doc, skipped } = parsePlan(picked.text);
+      loadPlan(doc, picked.name, picked.handle);
+      if (skipped > 0) {
+        window.alert(`${skipped} élément(s) invalide(s) du fichier ont été ignorés.`);
+      }
+    } catch (error) {
+      if (!(error instanceof PlanFileError)) throw error;
+      window.alert(error.message);
+    }
+  });
+}
+
+/** @param {boolean} saveAs true pour toujours demander où enregistrer */
+function savePlan(saveAs) {
+  return exclusive(async () => {
+    state.chainStart = null;
+    const doc = currentDoc(); // la version effectivement écrite
+    const text = serializePlan(doc);
+    const suggestedName = withPlanExtension(displayName(state.fileName));
+
+    try {
+      if (supportsFileHandles) {
+        const handle = (!saveAs && state.fileHandle) || (await pickSaveTarget(suggestedName));
+        if (!handle) return; // annulé
+        await writeToHandle(handle, text);
+        state.fileHandle = handle;
+        state.fileName = handle.name;
+      } else {
+        downloadText(text, suggestedName);
+        state.fileName = suggestedName;
+      }
+    } catch (error) {
+      window.alert(`Impossible d'enregistrer le plan : ${error.message}`);
+      return;
+    }
+
+    state.savedDoc = doc;
+    persist();
+  });
 }
 
 function endChain() {
@@ -310,6 +455,13 @@ function render() {
   statusGrid.value = formatLength(spacing.minor, unitSystem);
   statusHint.textContent = `${TOOL_HINTS[state.tool]} · ${NAV_HINT}`;
 
+  const name = displayName(state.fileName);
+  const dirty = isDirty();
+  docName.textContent = `— ${name}`;
+  docName.classList.toggle('is-dirty', dirty);
+  docName.title = dirty ? 'Modifications non enregistrées' : '';
+  document.title = `${dirty ? '• ' : ''}${name} — Plan ventilation`;
+
   btnUnits.textContent = unitSystem === UnitSystem.IMPERIAL ? 'Impérial (pi-po)' : 'Métrique (mm)';
   btnUndo.disabled = !canUndo(state.history);
   btnRedo.disabled = !canRedo(state.history);
@@ -438,6 +590,12 @@ window.addEventListener('keydown', (event) => {
     } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
       event.preventDefault();
       setHistory(redo(state.history));
+    } else if (key === 's') {
+      event.preventDefault(); // sinon le navigateur enregistre la page web
+      savePlan(event.shiftKey);
+    } else if (key === 'o') {
+      event.preventDefault();
+      openPlan();
     }
     return;
   }
@@ -474,6 +632,10 @@ function onButton(button, action) {
 }
 
 for (const button of toolButtons) onButton(button, () => setTool(button.dataset.tool));
+onButton(btnNew, newPlan);
+onButton(btnOpen, openPlan);
+onButton(btnSave, () => savePlan(false));
+onButton(btnSaveAs, () => savePlan(true));
 onButton(btnUndo, () => setHistory(undo(state.history)));
 onButton(btnRedo, () => setHistory(redo(state.history)));
 
