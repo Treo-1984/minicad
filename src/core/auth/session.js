@@ -8,7 +8,7 @@
  * passer par un serveur.
  */
 
-const SHARED_PASSWORD = 'oper';
+const SHARED_PASSWORD = '123';
 
 export const USERS = Object.freeze(['utilisateur1', 'utilisateur2', 'utilisateur3']);
 

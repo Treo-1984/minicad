@@ -19,22 +19,24 @@ function memoryStorage() {
 }
 
 describe('authenticate', () => {
-  it('accepte les trois utilisateurs avec le mot de passe oper', () => {
-    for (const user of USERS) expect(authenticate(user, 'oper')).toBe(user);
+  it('accepte les trois utilisateurs avec le mot de passe 123', () => {
+    for (const user of USERS) expect(authenticate(user, '123')).toBe(user);
   });
 
   it('tolère majuscules et espaces dans le nom', () => {
-    expect(authenticate('  Utilisateur 2 ', 'oper')).toBe('utilisateur2');
+    expect(authenticate('  Utilisateur 2 ', '123')).toBe('utilisateur2');
   });
 
   it('refuse un mauvais mot de passe', () => {
-    expect(authenticate('utilisateur1', 'OPER')).toBeNull();
+    expect(authenticate('utilisateur1', '1234')).toBeNull();
+    expect(authenticate('utilisateur1', ' 123')).toBeNull();
+    expect(authenticate('utilisateur1', 'oper')).toBeNull(); // ancien mot de passe
     expect(authenticate('utilisateur1', '')).toBeNull();
   });
 
   it('refuse un utilisateur inconnu', () => {
-    expect(authenticate('utilisateur4', 'oper')).toBeNull();
-    expect(authenticate('', 'oper')).toBeNull();
+    expect(authenticate('utilisateur4', '123')).toBeNull();
+    expect(authenticate('', '123')).toBeNull();
   });
 });
 
