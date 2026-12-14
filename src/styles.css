@@ -1,0 +1,132 @@
+:root {
+  --bg: #f7f8fa;
+  --panel: #ffffff;
+  --border: #d5d9e0;
+  --text: #1f2933;
+  --muted: #6b7684;
+  --accent: #1d6fd8;
+  --grid-minor: #e7eaef;
+  --grid-major: #cdd3dc;
+  --grid-axis: #a3adbb;
+
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  color: var(--text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: var(--bg);
+}
+
+/* Barre d'outils */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.toolbar__group {
+  display: flex;
+  gap: 0.5rem;
+}
+
+button {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+/* Zone de dessin */
+.drawing {
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.drawing__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #fff;
+  cursor: crosshair;
+  touch-action: none; /* on gère nous-mêmes les gestes */
+}
+
+.drawing__canvas.is-panning {
+  cursor: grabbing;
+}
+
+.grid-minor {
+  stroke: var(--grid-minor);
+  stroke-width: 1;
+  fill: none;
+}
+
+.grid-major {
+  stroke: var(--grid-major);
+  stroke-width: 1;
+  fill: none;
+}
+
+.grid-axis {
+  stroke: var(--grid-axis);
+  stroke-width: 1;
+  fill: none;
+}
+
+.snap-marker {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  fill: none;
+  pointer-events: none;
+}
+
+/* Barre d'état */
+.statusbar {
+  display: flex;
+  gap: 1.5rem;
+  padding: 0.35rem 1rem;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.statusbar output {
+  display: inline-block;
+  min-width: 6.5em;
+}
+
+.statusbar__hint {
+  margin-left: auto;
+  color: var(--muted);
+}
