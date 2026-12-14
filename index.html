@@ -6,12 +6,63 @@
     <title>Plan ventilation</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
-  <body>
+  <body class="is-locked">
+    <section class="login" id="login" aria-labelledby="login-title">
+      <form class="login__card" id="login-form" autocomplete="off">
+        <h2 class="login__title" id="login-title">Plan ventilation</h2>
+        <p class="login__subtitle">Connexion</p>
+        <label class="login__field">
+          Utilisateur
+          <input type="text" id="login-user" name="user" required autocapitalize="off" spellcheck="false" />
+        </label>
+        <label class="login__field">
+          Mot de passe
+          <input type="password" id="login-password" name="password" required />
+        </label>
+        <p class="login__error" id="login-error" role="alert" hidden>Utilisateur ou mot de passe invalide.</p>
+        <button type="submit" class="login__submit">Se connecter</button>
+      </form>
+    </section>
+
     <header class="toolbar">
-      <h1 class="toolbar__title">Plan ventilation</h1>
+      <h1 class="toolbar__title">
+        Plan ventilation <span class="doc-name" id="doc-name"></span>
+      </h1>
+
+      <div class="toolbar__group" role="group" aria-label="Fichier">
+        <button type="button" id="btn-new" title="Nouveau plan">Nouveau</button>
+        <button type="button" id="btn-open" title="Ouvrir un plan (Ctrl+O)">Ouvrir…</button>
+        <button type="button" id="btn-save" title="Enregistrer (Ctrl+S)">Enregistrer</button>
+        <button type="button" id="btn-save-as" title="Enregistrer sous (Ctrl+Maj+S)">Enregistrer sous…</button>
+      </div>
+
+      <div class="toolbar__group" role="group" aria-label="Outils de dessin">
+        <button type="button" class="tool" data-tool="line" title="Ligne (L)"><u>L</u>igne</button>
+        <button type="button" class="tool" data-tool="wall" title="Mur (M)"><u>M</u>ur</button>
+        <button type="button" class="tool" data-tool="door" title="Porte (P)"><u>P</u>orte</button>
+        <button type="button" class="tool" data-tool="window" title="Fenêtre (F)"><u>F</u>enêtre</button>
+        <button type="button" class="tool" data-tool="erase" title="Gomme (G)"><u>G</u>omme</button>
+      </div>
+
       <div class="toolbar__group">
+        <label class="field">Épaisseur mur <select id="sel-thickness"></select></label>
+        <label class="field">Porte <select id="sel-door-width"></select></label>
+        <label class="field">Fenêtre <select id="sel-window-width"></select></label>
+      </div>
+
+      <div class="toolbar__group">
+        <button type="button" id="btn-undo" title="Annuler (Ctrl+Z)">Annuler</button>
+        <button type="button" id="btn-redo" title="Rétablir (Ctrl+Y)">Rétablir</button>
+      </div>
+
+      <div class="toolbar__group toolbar__group--end">
         <button type="button" id="btn-center" title="Recentrer sur l'origine">Centrer</button>
         <button type="button" id="btn-units" title="Changer l'unité d'affichage"></button>
+      </div>
+
+      <div class="toolbar__group" role="group" aria-label="Session">
+        <span class="user-badge" id="current-user" title="Utilisateur connecté"></span>
+        <button type="button" id="btn-logout" title="Se déconnecter">Déconnexion</button>
       </div>
     </header>
 
@@ -19,6 +70,7 @@
       <svg id="canvas" class="drawing__canvas" aria-label="Zone de dessin">
         <g id="layer-grid"></g>
         <g id="layer-content"></g>
+        <g id="layer-preview" class="preview"></g>
         <g id="layer-overlay"></g>
       </svg>
     </main>
@@ -27,9 +79,10 @@
       <span>X : <output id="status-x">—</output></span>
       <span>Y : <output id="status-y">—</output></span>
       <span>Grille : <output id="status-grid">—</output></span>
-      <span class="statusbar__hint">Molette : zoom · Bouton du milieu ou Espace + glisser : déplacer</span>
+      <span class="statusbar__hint" id="status-hint"></span>
     </footer>
 
+    <script type="module" src="/src/auth/loginScreen.js"></script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
