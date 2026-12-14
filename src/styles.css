@@ -249,3 +249,83 @@ button:hover {
   margin-left: auto;
   color: var(--muted);
 }
+
+/* Écran de connexion */
+body.is-locked > :not(.login) {
+  visibility: hidden;
+}
+
+.login {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.login[hidden] {
+  display: none;
+}
+
+.login__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: min(22rem, calc(100% - 2rem));
+  padding: 1.75rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(31 41 51 / 8%);
+}
+
+.login__title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.login__subtitle {
+  margin: -0.5rem 0 0.25rem;
+  color: var(--muted);
+}
+
+.login__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-weight: 500;
+}
+
+.login__field input {
+  padding: 0.5rem 0.6rem;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.login__field input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.login__error {
+  margin: 0;
+  color: var(--danger);
+}
+
+.login__submit {
+  padding: 0.55rem;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.user-badge {
+  color: var(--muted);
+}
