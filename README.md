@@ -29,6 +29,7 @@ connaît aucun élément en particulier, chaque domaine déclare les siens.
 ```
 src/
   core/                 noyau commun à tous les domaines
+    auth/               écran de connexion provisoire (identifie, ne protège pas)
     units/              formatage des longueurs (mm ↔ pi-po)
     geometry/           grille adaptative, accrochage, segments
     model/              document, registre des types d'éléments,

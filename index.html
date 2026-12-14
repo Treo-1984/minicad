@@ -6,7 +6,24 @@
     <title>Plan ventilation</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
-  <body>
+  <body class="is-locked">
+    <section class="login" id="login" aria-labelledby="login-title">
+      <form class="login__card" id="login-form" autocomplete="off">
+        <h2 class="login__title" id="login-title">Plan ventilation</h2>
+        <p class="login__subtitle">Connexion</p>
+        <label class="login__field">
+          Utilisateur
+          <input type="text" id="login-user" name="user" required autocapitalize="off" spellcheck="false" />
+        </label>
+        <label class="login__field">
+          Mot de passe
+          <input type="password" id="login-password" name="password" required />
+        </label>
+        <p class="login__error" id="login-error" role="alert" hidden>Utilisateur ou mot de passe invalide.</p>
+        <button type="submit" class="login__submit">Se connecter</button>
+      </form>
+    </section>
+
     <header class="appbar">
       <div class="appbar__top">
         <h1 class="appbar__title">
@@ -45,6 +62,11 @@
           <button type="button" id="btn-redo" title="Rétablir (Ctrl+Y)">Rétablir</button>
           <button type="button" id="btn-center" title="Recentrer sur l'origine">Centrer</button>
           <button type="button" id="btn-units" title="Changer l'unité d'affichage"></button>
+        </div>
+
+        <div class="toolbar__group session" role="group" aria-label="Session">
+          <span class="user-badge" id="current-user" title="Utilisateur connecté"></span>
+          <button type="button" id="btn-logout" title="Se déconnecter">Déconnexion</button>
         </div>
       </div>
 

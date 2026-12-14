@@ -10,6 +10,7 @@
  * options et les éléments viennent des registres (voir src/domains/).
  */
 
+import './core/auth/loginScreen.js'; // écran de connexion (provisoire)
 import './domains/index.js'; // enregistre les domaines (onglets)
 import { gridSpacing, snapPoint } from './core/geometry/grid.js';
 import { constrainOrtho, distance, nearestPoint } from './core/geometry/segment.js';
