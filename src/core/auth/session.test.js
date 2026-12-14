@@ -19,8 +19,13 @@ function memoryStorage() {
 }
 
 describe('authenticate', () => {
-  it('accepte les trois utilisateurs avec le mot de passe 123', () => {
+  it('accepte tous les comptes avec le mot de passe 123', () => {
     for (const user of USERS) expect(authenticate(user, '123')).toBe(user);
+  });
+
+  it('accepte le compte oper', () => {
+    expect(authenticate('oper', '123')).toBe('oper');
+    expect(authenticate(' OPER ', '123')).toBe('oper');
   });
 
   it('tolère majuscules et espaces dans le nom', () => {

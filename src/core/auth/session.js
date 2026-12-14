@@ -10,7 +10,7 @@
 
 const SHARED_PASSWORD = '123';
 
-export const USERS = Object.freeze(['utilisateur1', 'utilisateur2', 'utilisateur3']);
+export const USERS = Object.freeze(['oper', 'utilisateur1', 'utilisateur2', 'utilisateur3']);
 
 /** Clé de l'utilisateur connecté (sessionStorage : propre à l'onglet). */
 export const USER_KEY = 'minicad.user';
