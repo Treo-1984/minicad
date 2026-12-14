@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addDoor, addWall, createDocument } from '../model/document.js';
+import '../../domains/architecture/index.js'; // enregistre les types d'architecture
+import { addDoor, addWall } from '../../domains/architecture/elements.js';
+import { createDocument } from '../model/document.js';
 import { displayName, parsePlan, PlanFileError, serializePlan, withPlanExtension } from './planFile.js';
 
 function samplePlan() {

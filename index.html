@@ -7,40 +7,51 @@
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <header class="toolbar">
-      <h1 class="toolbar__title">
-        Plan ventilation <span class="doc-name" id="doc-name"></span>
-      </h1>
+    <header class="appbar">
+      <div class="appbar__top">
+        <h1 class="appbar__title">
+          Plan ventilation <span class="doc-name" id="doc-name"></span>
+        </h1>
 
-      <div class="toolbar__group" role="group" aria-label="Fichier">
-        <button type="button" id="btn-new" title="Nouveau plan">Nouveau</button>
-        <button type="button" id="btn-open" title="Ouvrir un plan (Ctrl+O)">Ouvrir…</button>
-        <button type="button" id="btn-save" title="Enregistrer (Ctrl+S)">Enregistrer</button>
-        <button type="button" id="btn-save-as" title="Enregistrer sous (Ctrl+Maj+S)">Enregistrer sous…</button>
+        <div class="menu">
+          <button
+            type="button"
+            class="menu__button"
+            id="btn-file"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="menu-file"
+          >
+            Fichier
+          </button>
+          <div class="menu__list" id="menu-file" role="menu" aria-labelledby="btn-file" hidden>
+            <button type="button" role="menuitem" data-action="new">Nouveau</button>
+            <button type="button" role="menuitem" data-action="open">
+              Ouvrir… <kbd>Ctrl+O</kbd>
+            </button>
+            <button type="button" role="menuitem" data-action="save">
+              Enregistrer <kbd>Ctrl+S</kbd>
+            </button>
+            <button type="button" role="menuitem" data-action="save-as">
+              Enregistrer sous… <kbd>Ctrl+Maj+S</kbd>
+            </button>
+          </div>
+        </div>
+
+        <div class="tabs" id="domain-tabs" role="tablist" aria-label="Domaines"></div>
+
+        <div class="toolbar__group toolbar__group--end">
+          <button type="button" id="btn-undo" title="Annuler (Ctrl+Z)">Annuler</button>
+          <button type="button" id="btn-redo" title="Rétablir (Ctrl+Y)">Rétablir</button>
+          <button type="button" id="btn-center" title="Recentrer sur l'origine">Centrer</button>
+          <button type="button" id="btn-units" title="Changer l'unité d'affichage"></button>
+        </div>
       </div>
 
-      <div class="toolbar__group" role="group" aria-label="Outils de dessin">
-        <button type="button" class="tool" data-tool="line" title="Ligne (L)"><u>L</u>igne</button>
-        <button type="button" class="tool" data-tool="wall" title="Mur (M)"><u>M</u>ur</button>
-        <button type="button" class="tool" data-tool="door" title="Porte (P)"><u>P</u>orte</button>
-        <button type="button" class="tool" data-tool="window" title="Fenêtre (F)"><u>F</u>enêtre</button>
-        <button type="button" class="tool" data-tool="erase" title="Gomme (G)"><u>G</u>omme</button>
-      </div>
-
-      <div class="toolbar__group">
-        <label class="field">Épaisseur mur <select id="sel-thickness"></select></label>
-        <label class="field">Porte <select id="sel-door-width"></select></label>
-        <label class="field">Fenêtre <select id="sel-window-width"></select></label>
-      </div>
-
-      <div class="toolbar__group">
-        <button type="button" id="btn-undo" title="Annuler (Ctrl+Z)">Annuler</button>
-        <button type="button" id="btn-redo" title="Rétablir (Ctrl+Y)">Rétablir</button>
-      </div>
-
-      <div class="toolbar__group toolbar__group--end">
-        <button type="button" id="btn-center" title="Recentrer sur l'origine">Centrer</button>
-        <button type="button" id="btn-units" title="Changer l'unité d'affichage"></button>
+      <div class="ribbon" id="ribbon" role="tabpanel">
+        <div class="toolbar__group" id="domain-tools" role="toolbar" aria-label="Outils"></div>
+        <div class="toolbar__group ribbon__common" id="common-tools" role="toolbar" aria-label="Outils communs"></div>
+        <div class="ribbon__options" id="tool-options" aria-live="polite"></div>
       </div>
     </header>
 

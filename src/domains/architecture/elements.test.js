@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import {
-  addDoor,
-  addLine,
-  addWall,
-  addWindow,
-  createDocument,
-  endpoints,
-  removeElement,
-} from './document.js';
+import { createDocument, removeElement, snapPoints } from '../../core/model/document.js';
+import { addDoor, addLine, addWall, addWindow } from './elements.js';
+import './index.js'; // enregistre les types d'architecture
 
 const p = (x, y) => ({ x, y });
 
-describe('document', () => {
+describe('éléments d’architecture', () => {
   it('ajoute des éléments avec des id croissants sans modifier l’original', () => {
     const empty = createDocument();
     const doc = addWall(addLine(empty, p(0, 0), p(100, 0)), p(0, 0), p(0, 3000), 152.4);
@@ -45,8 +39,10 @@ describe('document', () => {
     expect(after.elements.map((e) => e.id)).toEqual([2, 5]);
   });
 
-  it('retourne les extrémités des lignes et des murs', () => {
-    const doc = addLine(createDocument(), p(0, 0), p(10, 20));
-    expect(endpoints(doc)).toEqual([p(0, 0), p(10, 20)]);
+  it('donne les extrémités des lignes et des murs comme points d’accrochage', () => {
+    let doc = addLine(createDocument(), p(0, 0), p(10, 20));
+    doc = addWall(doc, p(0, 100), p(500, 100), 100);
+    doc = addWindow(doc, { wallId: 2, offset: 250, width: 200 });
+    expect(snapPoints(doc)).toEqual([p(0, 0), p(10, 20), p(0, 100), p(500, 100)]);
   });
 });

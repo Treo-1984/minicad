@@ -6,47 +6,56 @@
  * sont ignorés.
  */
 
-import { createDocument, DOCUMENT_VERSION, ElementType, isOpening } from './document.js';
+import { createDocument, DOCUMENT_VERSION } from './document.js';
+import { getElementType } from './elementTypes.js';
+import { isId } from './validate.js';
 
 export const STORAGE_KEY = 'minicad.document';
 
-const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
-const isPoint = (p) => p !== null && typeof p === 'object' && isFiniteNumber(p.x) && isFiniteNumber(p.y);
-const isId = (v) => Number.isInteger(v) && v > 0;
-
+/** Élément d'un type connu, avec un id et des champs valides. */
 function isValidElement(e) {
   if (e === null || typeof e !== 'object' || !isId(e.id)) return false;
-  switch (e.type) {
-    case ElementType.LINE:
-      return isPoint(e.a) && isPoint(e.b);
-    case ElementType.WALL:
-      return isPoint(e.a) && isPoint(e.b) && isFiniteNumber(e.thickness) && e.thickness > 0;
-    case ElementType.DOOR:
-      return (
-        isId(e.wallId) &&
-        isFiniteNumber(e.offset) &&
-        isFiniteNumber(e.width) &&
-        e.width > 0 &&
-        (e.swing === 1 || e.swing === -1) &&
-        (e.hinge === 'start' || e.hinge === 'end')
-      );
-    case ElementType.WINDOW:
-      return isId(e.wallId) && isFiniteNumber(e.offset) && isFiniteNumber(e.width) && e.width > 0;
-    default:
-      return false;
+  const type = getElementType(e.type);
+  return type !== null && type.isValid(e);
+}
+
+/**
+ * Retire les éléments dont l'hôte manque ou n'a pas le bon type (une porte
+ * sans mur), en cascade.
+ */
+function withoutOrphans(elements) {
+  let current = elements;
+  for (;;) {
+    const byId = new Map(current.map((e) => [e.id, e]));
+    const kept = current.filter((e) => {
+      const type = getElementType(e.type);
+      const hostId = type.hostId?.(e) ?? null;
+      if (hostId === null) return true;
+      const host = byId.get(hostId);
+      return host !== undefined && (!type.hostType || host.type === type.hostType);
+    });
+    if (kept.length === current.length) return kept;
+    current = kept;
   }
 }
 
-/** Reconstruit un document valide à partir de données inconnues. */
+/**
+ * Reconstruit un document valide à partir de données inconnues. Les éléments
+ * invalides, d'un type inconnu ou en double sont ignorés.
+ */
 export function parseDocument(data) {
   if (data === null || typeof data !== 'object' || data.version !== DOCUMENT_VERSION) {
     return createDocument();
   }
   if (!Array.isArray(data.elements)) return createDocument();
 
-  const valid = data.elements.filter(isValidElement);
-  const wallIds = new Set(valid.filter((e) => e.type === ElementType.WALL).map((e) => e.id));
-  const elements = valid.filter((e) => !isOpening(e) || wallIds.has(e.wallId));
+  const seen = new Set();
+  const unique = data.elements.filter((e) => {
+    if (!isValidElement(e) || seen.has(e.id)) return false;
+    seen.add(e.id);
+    return true;
+  });
+  const elements = withoutOrphans(unique);
   const maxId = elements.reduce((max, e) => Math.max(max, e.id), 0);
   const nextId = Math.max(isId(data.nextId) ? data.nextId : 1, maxId + 1);
 

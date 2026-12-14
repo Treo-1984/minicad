@@ -5,65 +5,49 @@
  * Principe : les événements modifient l'état, puis demandent un rendu.
  * Le rendu lit l'état et met l'écran à jour. On ne dessine jamais
  * directement depuis un gestionnaire d'événement.
+ *
+ * Ce fichier ne connaît aucun domaine en particulier : les outils, leurs
+ * options et les éléments viennent des registres (voir src/domains/).
  */
 
-import { gridSpacing, snapPoint } from './geometry/grid.js';
-import { constrainOrtho, distance, nearestPoint, samePoint } from './geometry/segment.js';
+import './domains/index.js'; // enregistre les domaines (onglets)
+import { gridSpacing, snapPoint } from './core/geometry/grid.js';
+import { constrainOrtho, distance, nearestPoint } from './core/geometry/segment.js';
 import {
   downloadText,
   pickPlanToOpen,
   pickSaveTarget,
   supportsFileHandles,
   writeToHandle,
-} from './io/fileAccess.js';
-import { displayName, parsePlan, PlanFileError, serializePlan, withPlanExtension } from './io/planFile.js';
+} from './core/io/fileAccess.js';
+import { displayName, parsePlan, PlanFileError, serializePlan, withPlanExtension } from './core/io/planFile.js';
+import { createDocument, elementFinder, snapPoints } from './core/model/document.js';
+import { canRedo, canUndo, commit, createHistory, redo, undo } from './core/model/history.js';
+import { loadDocument, loadSession, saveDocument, saveSession } from './core/model/storage.js';
+import { eraseTool } from './core/tools/eraseTool.js';
 import {
-  addDoor,
-  addLine,
-  addWall,
-  addWindow,
-  createDocument,
-  ElementType,
-  endpoints,
-  removeElement,
-} from './model/document.js';
-import { canRedo, canUndo, commit, createHistory, redo, undo } from './model/history.js';
-import { hitTest, nearestWall } from './model/hitTest.js';
-import { placeOpening } from './model/opening.js';
-import { loadDocument, loadSession, saveDocument, saveSession } from './model/storage.js';
-import { formatLength, MM_PER_INCH, UnitSystem } from './units/units.js';
-import { createGridRenderer } from './view/gridRenderer.js';
-import { buildPlanNodes, createPlanRenderer, viewportTransform } from './view/planRenderer.js';
-import { centerOn, createViewport, pan, screenToWorld, worldToScreen, zoomAt } from './view/viewport.js';
+  defaultOptions,
+  domainOfTool,
+  findTool,
+  getCommonTools,
+  getDomains,
+  registerCommonTool,
+  toolForKey,
+} from './core/tools/registry.js';
+import { createDropdownMenu } from './core/ui/menu.js';
+import { createRibbon, nextValue } from './core/ui/ribbon.js';
+import { formatLength, UnitSystem } from './core/units/units.js';
+import { createGridRenderer } from './core/view/gridRenderer.js';
+import { buildPlanNodes, createPlanRenderer, viewportTransform } from './core/view/planRenderer.js';
+import { SVG_NS } from './core/view/svg.js';
+import { centerOn, createViewport, pan, screenToWorld, worldToScreen, zoomAt } from './core/view/viewport.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+registerCommonTool(eraseTool);
+
 const ZOOM_SENSITIVITY = 0.0015;
 const SNAP_PX = 10; // rayon d'accrochage aux extrémités, en pixels
 const HIT_PX = 8; //   tolérance de sélection, en pixels
-
-const inches = (n) => n * MM_PER_INCH;
-
-/** Épaisseurs de mur proposées (mm). 4 7/8" = colombage 2x4 + gypse. */
-const WALL_THICKNESSES = [inches(4.875), inches(6), inches(8), inches(10), inches(12)];
-const DOOR_WIDTHS = [24, 28, 30, 32, 34, 36, 42].map(inches);
-const WINDOW_WIDTHS = [24, 30, 36, 48, 60, 72].map(inches);
-
-const Tool = Object.freeze({
-  LINE: 'line',
-  WALL: 'wall',
-  DOOR: 'door',
-  WINDOW: 'window',
-  ERASE: 'erase',
-});
-
 const NAV_HINT = 'Molette : zoom · Bouton du milieu ou Espace + glisser : déplacer';
-const TOOL_HINTS = {
-  [Tool.LINE]: 'Cliquer les points · Maj : orthogonal · Échap ou clic droit : terminer',
-  [Tool.WALL]: 'Cliquer les points · Maj : orthogonal · Échap ou clic droit : terminer',
-  [Tool.DOOR]: "Cliquer sur un mur · l'ouverture suit le curseur · R : inverser la charnière",
-  [Tool.WINDOW]: 'Cliquer sur un mur',
-  [Tool.ERASE]: 'Cliquer sur un élément pour le supprimer',
-};
 
 // --- Éléments du DOM -------------------------------------------------------
 const svg = document.getElementById('canvas');
@@ -73,25 +57,18 @@ const statusX = document.getElementById('status-x');
 const statusY = document.getElementById('status-y');
 const statusGrid = document.getElementById('status-grid');
 const statusHint = document.getElementById('status-hint');
+const docName = document.getElementById('doc-name');
 const btnUnits = document.getElementById('btn-units');
 const btnCenter = document.getElementById('btn-center');
 const btnUndo = document.getElementById('btn-undo');
 const btnRedo = document.getElementById('btn-redo');
-const toolButtons = [...document.querySelectorAll('.tool')];
-const selThickness = document.getElementById('sel-thickness');
-const selDoorWidth = document.getElementById('sel-door-width');
-const selWindowWidth = document.getElementById('sel-window-width');
-const docName = document.getElementById('doc-name');
-const btnNew = document.getElementById('btn-new');
-const btnOpen = document.getElementById('btn-open');
-const btnSave = document.getElementById('btn-save');
-const btnSaveAs = document.getElementById('btn-save-as');
 
 // --- État de l'application -------------------------------------------------
 
 // Copie de travail restaurée depuis le navigateur (survit au rechargement).
 const restoredDoc = loadDocument(localStorage);
 const restoredSession = loadSession(localStorage);
+const firstDomain = getDomains()[0];
 
 const state = {
   viewport: createViewport({ scale: 0.1 }), // 0,1 px/mm ≈ 10 m sur 1000 px
@@ -108,7 +85,6 @@ const state = {
   fileName: restoredSession.fileName,
   /** Accès au fichier sur le disque (Chrome/Edge), pour réenregistrer sans redemander. */
   fileHandle: null,
-  /** Version du plan qui correspond au fichier ; null si elle est inconnue. */
   // Un plan sans titre qui contient des éléments n'a jamais été enregistré.
   savedDoc:
     restoredSession.dirty || (!restoredSession.fileName && restoredDoc.elements.length > 0)
@@ -117,20 +93,31 @@ const state = {
   /** Une boîte de dialogue de fichier est ouverte. */
   busy: false,
 
-  tool: Tool.WALL,
-  /** Dernier point cliqué d'une suite de lignes ou de murs (mm). */
-  chainStart: null,
-  wallThickness: inches(6),
-  doorWidth: inches(36),
-  doorHinge: 'start',
-  windowWidth: inches(36),
+  /** Onglet affiché. */
+  domainId: firstDomain.id,
+  /** Outil actif. */
+  toolId: firstDomain.tools[0].id,
+  /** Valeurs des options, par outil : { wall: { thickness: … }, … }. */
+  toolOptions: {},
+  /** État de l'outil en cours d'utilisation (ex. premier point) ; vidé par Échap. */
+  toolSession: {},
 };
 
 const currentDoc = () => state.history.present;
+const currentTool = () => findTool(state.toolId);
+
+function optionsOf(tool) {
+  state.toolOptions[tool.id] ??= defaultOptions(tool);
+  return state.toolOptions[tool.id];
+}
+
+/** Abandonne ce que l'outil était en train de faire (Échap). */
+function resetToolSession() {
+  state.toolSession = {};
+  requestRender();
+}
 
 // --- Saisie : où pointe l'utilisateur ? -----------------------------------
-
-const isChainTool = (tool) => tool === Tool.LINE || tool === Tool.WALL;
 
 /**
  * Calcule le point visé, avec accrochage :
@@ -140,36 +127,33 @@ const isChainTool = (tool) => tool === Tool.LINE || tool === Tool.WALL;
  */
 function pointerInput() {
   if (!state.pointerScreen) return null;
-  const { viewport, unitSystem, chainStart } = state;
+  const { viewport, unitSystem } = state;
   const raw = screenToWorld(viewport, state.pointerScreen);
   const spacing = gridSpacing(viewport.scale, unitSystem);
+  const anchor = currentTool().anchor?.(state.toolSession) ?? null;
 
-  const candidates = endpoints(currentDoc());
-  if (chainStart) candidates.push(chainStart);
+  const candidates = snapPoints(currentDoc());
+  if (anchor) candidates.push(anchor);
   let point = nearestPoint(candidates, raw, SNAP_PX / viewport.scale);
   const onEndpoint = point !== null;
   if (!point) point = snapPoint(raw, spacing.minor);
-  if (chainStart && state.shiftDown) point = constrainOrtho(chainStart, point);
+  if (anchor && state.shiftDown) point = constrainOrtho(anchor, point);
 
   return { raw, point, onEndpoint, spacing };
 }
 
-/** Porte ou fenêtre que l'on placerait sous le curseur (ou null). */
-function openingCandidate(input) {
-  const doc = currentDoc();
-  const scale = state.viewport.scale;
-  const wall = nearestWall(doc, input.raw, HIT_PX / scale);
-  if (!wall) return null;
-
-  const isDoor = state.tool === Tool.DOOR;
-  const width = isDoor ? state.doorWidth : state.windowWidth;
-  const placement = placeOpening(wall, input.raw, width, input.spacing.minor);
-  if (!placement) return null;
-
-  const base = { wallId: wall.id, offset: placement.offset, width };
-  return isDoor
-    ? { wall, opening: { ...base, type: ElementType.DOOR, swing: placement.swing, hinge: state.doorHinge } }
-    : { wall, opening: { ...base, type: ElementType.WINDOW } };
+/** Contexte transmis aux outils ; null si le curseur est hors du dessin. */
+function toolContext() {
+  const input = pointerInput();
+  if (!input) return null;
+  return {
+    doc: currentDoc(),
+    input,
+    tolerance: HIT_PX / state.viewport.scale,
+    options: optionsOf(currentTool()),
+    session: state.toolSession,
+    commit: applyChange,
+  };
 }
 
 // --- Modifications du plan -------------------------------------------------
@@ -193,9 +177,59 @@ function applyChange(nextDoc) {
 function setHistory(next) {
   if (next === state.history) return;
   state.history = next;
-  state.chainStart = null;
+  state.toolSession = {};
   persist();
   requestRender();
+}
+
+// --- Onglets, outils et options ----------------------------------------------
+
+const ribbon = createRibbon(
+  {
+    tabs: document.getElementById('domain-tabs'),
+    panel: document.getElementById('ribbon'),
+    tools: document.getElementById('domain-tools'),
+    common: document.getElementById('common-tools'),
+    options: document.getElementById('tool-options'),
+  },
+  {
+    onSelectDomain: selectDomain,
+    onSelectTool: selectTool,
+    onOptionChange: setOption,
+  },
+);
+
+function refreshRibbon() {
+  const tool = currentTool();
+  ribbon.render({
+    domains: getDomains(),
+    activeDomainId: state.domainId,
+    commonTools: getCommonTools(),
+    tool,
+    optionValues: optionsOf(tool),
+    unitSystem: state.unitSystem,
+  });
+  requestRender();
+}
+
+/** Active un outil ; affiche son onglet s'il appartient à un domaine. */
+function selectTool(toolId) {
+  state.toolId = toolId;
+  state.toolSession = {};
+  state.domainId = domainOfTool(toolId) ?? state.domainId;
+  refreshRibbon();
+}
+
+/** Affiche un onglet et active son premier outil. */
+function selectDomain(domainId) {
+  if (domainId === state.domainId) return;
+  const domain = getDomains().find((d) => d.id === domainId);
+  if (domain) selectTool(domain.tools[0].id);
+}
+
+function setOption(optionId, value) {
+  optionsOf(currentTool())[optionId] = value;
+  refreshRibbon();
 }
 
 // --- Fichiers : nouveau, ouvrir, enregistrer -------------------------------
@@ -206,15 +240,15 @@ function loadPlan(doc, fileName, fileHandle) {
   state.savedDoc = doc;
   state.fileName = fileName;
   state.fileHandle = fileHandle;
-  state.chainStart = null;
+  state.toolSession = {};
   state.viewport = centerOn(state.viewport, planCenter(doc), state.size.width, state.size.height);
   persist();
   requestRender();
 }
 
-/** Centre des extrémités du plan (l'origine si le plan est vide). */
+/** Centre des points d'accrochage du plan (l'origine si le plan est vide). */
 function planCenter(doc) {
-  const points = endpoints(doc);
+  const points = snapPoints(doc);
   if (points.length === 0) return { x: 0, y: 0 };
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
@@ -276,7 +310,7 @@ function openPlan() {
 /** @param {boolean} saveAs true pour toujours demander où enregistrer */
 function savePlan(saveAs) {
   return exclusive(async () => {
-    state.chainStart = null;
+    state.toolSession = {};
     const doc = currentDoc(); // la version effectivement écrite
     const text = serializePlan(doc);
     const suggestedName = withPlanExtension(displayName(state.fileName));
@@ -302,56 +336,18 @@ function savePlan(saveAs) {
   });
 }
 
-function endChain() {
-  state.chainStart = null;
-  requestRender();
-}
+const FILE_ACTIONS = {
+  new: newPlan,
+  open: openPlan,
+  save: () => savePlan(false),
+  'save-as': () => savePlan(true),
+};
 
-function setTool(tool) {
-  state.tool = tool;
-  state.chainStart = null;
-  requestRender();
-}
-
-function handlePrimaryClick() {
-  const input = pointerInput();
-  if (!input) return;
-  const doc = currentDoc();
-
-  switch (state.tool) {
-    case Tool.LINE:
-    case Tool.WALL: {
-      const { chainStart } = state;
-      if (!chainStart) {
-        state.chainStart = input.point;
-      } else if (samePoint(chainStart, input.point)) {
-        state.chainStart = null; // second clic au même endroit : on termine
-      } else {
-        applyChange(
-          state.tool === Tool.LINE
-            ? addLine(doc, chainStart, input.point)
-            : addWall(doc, chainStart, input.point, state.wallThickness),
-        );
-        state.chainStart = input.point;
-      }
-      break;
-    }
-    case Tool.DOOR:
-    case Tool.WINDOW: {
-      const candidate = openingCandidate(input);
-      if (!candidate) break;
-      const { type, ...fields } = candidate.opening;
-      applyChange(type === ElementType.DOOR ? addDoor(doc, fields) : addWindow(doc, fields));
-      break;
-    }
-    case Tool.ERASE: {
-      const id = hitTest(doc, input.raw, HIT_PX / state.viewport.scale);
-      if (id !== null) applyChange(removeElement(doc, id));
-      break;
-    }
-  }
-  requestRender();
-}
+createDropdownMenu(
+  document.getElementById('btn-file'),
+  document.getElementById('menu-file'),
+  (action) => FILE_ACTIONS[action]?.(),
+);
 
 // --- Rendu -----------------------------------------------------------------
 const renderGrid = createGridRenderer(document.getElementById('layer-grid'));
@@ -377,8 +373,8 @@ function requestRender() {
   });
 }
 
-function drawSnapMarker(input) {
-  if (!input || !isChainTool(state.tool)) {
+function drawSnapMarker(tool, input) {
+  if (!input || !tool.snaps) {
     snapMarker.setAttribute('d', '');
     return;
   }
@@ -394,37 +390,23 @@ function drawSnapMarker(input) {
 }
 
 /** Aperçu de ce qu'un clic ajouterait, et cote du segment en cours. */
-function drawPreview(input) {
-  const { tool, chainStart, viewport, unitSystem } = state;
-  let elements = [];
-  let findWall = () => null;
-  let measure = null;
+function drawPreview(tool, ctx) {
+  const preview = ctx ? tool.preview?.(ctx) : null;
+  const elements = preview?.elements ?? [];
+  const docFind = elementFinder(currentDoc().elements);
 
-  if (input && chainStart && isChainTool(tool) && !samePoint(chainStart, input.point)) {
-    elements =
-      tool === Tool.WALL
-        ? [{ type: ElementType.WALL, a: chainStart, b: input.point, thickness: state.wallThickness }]
-        : [{ type: ElementType.LINE, a: chainStart, b: input.point }];
-    measure = { a: chainStart, b: input.point };
-  } else if (input && (tool === Tool.DOOR || tool === Tool.WINDOW)) {
-    const candidate = openingCandidate(input);
-    if (candidate) {
-      elements = [candidate.opening];
-      findWall = () => candidate.wall;
-    }
-  }
+  previewLayer.setAttribute('transform', viewportTransform(state.viewport));
+  previewLayer.replaceChildren(buildPlanNodes(elements, docFind));
 
-  previewLayer.setAttribute('transform', viewportTransform(viewport));
-  previewLayer.replaceChildren(buildPlanNodes(elements, findWall));
-
+  const measure = preview?.measure;
   if (measure) {
-    const mid = worldToScreen(viewport, {
+    const mid = worldToScreen(state.viewport, {
       x: (measure.a.x + measure.b.x) / 2,
       y: (measure.a.y + measure.b.y) / 2,
     });
     measureLabel.setAttribute('x', mid.x);
     measureLabel.setAttribute('y', mid.y - 10);
-    measureLabel.textContent = formatLength(distance(measure.a, measure.b), unitSystem);
+    measureLabel.textContent = formatLength(distance(measure.a, measure.b), state.unitSystem);
   } else {
     measureLabel.textContent = '';
   }
@@ -433,6 +415,7 @@ function drawPreview(input) {
 function render() {
   const { viewport, unitSystem, size } = state;
   const doc = currentDoc();
+  const tool = currentTool();
   const spacing = gridSpacing(viewport.scale, unitSystem);
 
   renderGrid(viewport, spacing, size.width, size.height);
@@ -442,18 +425,16 @@ function render() {
     renderedDoc = doc;
   }
 
-  const input = pointerInput();
-  drawSnapMarker(input);
-  drawPreview(input);
-  plan.highlight(
-    input && state.tool === Tool.ERASE ? hitTest(doc, input.raw, HIT_PX / viewport.scale) : null,
-  );
+  const ctx = toolContext();
+  drawSnapMarker(tool, ctx?.input);
+  drawPreview(tool, ctx);
+  plan.highlight(ctx ? (tool.highlight?.(ctx) ?? null) : null);
 
-  const shown = input && isChainTool(state.tool) ? input.point : input?.raw;
+  const shown = ctx ? (tool.snaps ? ctx.input.point : ctx.input.raw) : null;
   statusX.value = shown ? formatLength(shown.x, unitSystem) : '—';
   statusY.value = shown ? formatLength(shown.y, unitSystem) : '—';
   statusGrid.value = formatLength(spacing.minor, unitSystem);
-  statusHint.textContent = `${TOOL_HINTS[state.tool]} · ${NAV_HINT}`;
+  statusHint.textContent = `${tool.hint} · ${NAV_HINT}`;
 
   const name = displayName(state.fileName);
   const dirty = isDirty();
@@ -465,42 +446,7 @@ function render() {
   btnUnits.textContent = unitSystem === UnitSystem.IMPERIAL ? 'Impérial (pi-po)' : 'Métrique (mm)';
   btnUndo.disabled = !canUndo(state.history);
   btnRedo.disabled = !canRedo(state.history);
-  for (const button of toolButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.tool === state.tool));
-  }
 }
-
-// --- Listes déroulantes (dimensions) ---------------------------------------
-
-/** Remplit une liste de longueurs ; les libellés suivent l'unité choisie. */
-function fillLengthSelect(select, values, selected) {
-  select.replaceChildren(
-    ...values.map((mm) => {
-      const option = document.createElement('option');
-      option.value = String(mm);
-      option.textContent = formatLength(mm, state.unitSystem);
-      option.selected = mm === selected;
-      return option;
-    }),
-  );
-}
-
-function refreshSelects() {
-  fillLengthSelect(selThickness, WALL_THICKNESSES, state.wallThickness);
-  fillLengthSelect(selDoorWidth, DOOR_WIDTHS, state.doorWidth);
-  fillLengthSelect(selWindowWidth, WINDOW_WIDTHS, state.windowWidth);
-}
-
-function bindSelect(select, key) {
-  select.addEventListener('change', () => {
-    state[key] = Number(select.value);
-    select.blur(); // rend les raccourcis clavier au dessin
-    requestRender();
-  });
-}
-bindSelect(selThickness, 'wallThickness');
-bindSelect(selDoorWidth, 'doorWidth');
-bindSelect(selWindowWidth, 'windowWidth');
 
 // --- Événements ------------------------------------------------------------
 
@@ -535,8 +481,13 @@ svg.addEventListener('pointerdown', (event) => {
     return;
   }
 
-  if (event.button === 2) endChain();
-  else if (event.button === 0) handlePrimaryClick();
+  if (event.button === 2) {
+    resetToolSession();
+  } else if (event.button === 0) {
+    const ctx = toolContext();
+    if (ctx) currentTool().click(ctx);
+    requestRender();
+  }
 });
 
 svg.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -568,10 +519,14 @@ svg.addEventListener('pointerleave', () => {
   requestRender();
 });
 
-const TOOL_KEYS = { KeyL: Tool.LINE, KeyM: Tool.WALL, KeyP: Tool.DOOR, KeyF: Tool.WINDOW, KeyG: Tool.ERASE };
+/** Les raccourcis ne s'appliquent pas pendant la saisie ou dans un menu. */
+const isTypingTarget = (target) =>
+  target instanceof HTMLElement && target.matches('input, select, textarea, [role="menuitem"]');
 
-/** Les raccourcis ne s'appliquent pas pendant la saisie dans un champ. */
-const isTypingTarget = (target) => target instanceof HTMLElement && target.matches('input, select, textarea');
+/** Option « cycle » de l'outil actif liée à cette touche (ex. R), ou null. */
+function optionForKey(code) {
+  return currentTool().options?.find((o) => o.kind === 'cycle' && o.key === code) ?? null;
+}
 
 window.addEventListener('keydown', (event) => {
   if (isTypingTarget(event.target)) return;
@@ -605,12 +560,12 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault(); // évite le défilement de la page
     state.spaceDown = true;
   } else if (event.key === 'Escape') {
-    endChain();
-  } else if (event.code === 'KeyR' && state.tool === Tool.DOOR) {
-    state.doorHinge = state.doorHinge === 'start' ? 'end' : 'start';
-    requestRender();
-  } else if (TOOL_KEYS[event.code]) {
-    setTool(TOOL_KEYS[event.code]);
+    resetToolSession();
+  } else if (optionForKey(event.code)) {
+    const option = optionForKey(event.code);
+    setOption(option.id, nextValue(option, optionsOf(currentTool())[option.id]));
+  } else if (toolForKey(event.code)) {
+    selectTool(toolForKey(event.code).id);
   }
 });
 
@@ -631,18 +586,13 @@ function onButton(button, action) {
   });
 }
 
-for (const button of toolButtons) onButton(button, () => setTool(button.dataset.tool));
-onButton(btnNew, newPlan);
-onButton(btnOpen, openPlan);
-onButton(btnSave, () => savePlan(false));
-onButton(btnSaveAs, () => savePlan(true));
 onButton(btnUndo, () => setHistory(undo(state.history)));
 onButton(btnRedo, () => setHistory(redo(state.history)));
 
 onButton(btnUnits, () => {
   state.unitSystem =
     state.unitSystem === UnitSystem.IMPERIAL ? UnitSystem.METRIC : UnitSystem.IMPERIAL;
-  refreshSelects();
+  refreshRibbon(); // les longueurs des options suivent l'unité
 });
 
 onButton(btnCenter, () => {
@@ -661,4 +611,4 @@ new ResizeObserver(([entry]) => {
   requestRender();
 }).observe(svg);
 
-refreshSelects();
+refreshRibbon();

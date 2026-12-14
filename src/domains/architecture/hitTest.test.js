@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { addDoor, addLine, addWall, createDocument } from './document.js';
-import { hitTest, nearestWall } from './hitTest.js';
+import { createDocument } from '../../core/model/document.js';
+import { hitTest } from '../../core/model/hitTest.js';
+import { addDoor, addLine, addWall, nearestWall } from './elements.js';
+import './index.js'; // enregistre les types d'architecture
 
 let doc = addWall(createDocument(), { x: 0, y: 0 }, { x: 5000, y: 0 }, 200); // id 1
 doc = addLine(doc, { x: 0, y: 2000 }, { x: 5000, y: 2000 }); // id 2

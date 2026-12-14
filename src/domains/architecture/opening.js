@@ -4,8 +4,8 @@
  * Si on déplace le mur, l'ouverture suit.
  */
 
-import { snapValue } from '../geometry/grid.js';
-import { distance, projectOnSegment, sideOfSegment } from '../geometry/segment.js';
+import { snapValue } from '../../core/geometry/grid.js';
+import { distance, projectOnSegment, sideOfSegment } from '../../core/geometry/segment.js';
 
 /**
  * Calcule la position d'une ouverture de largeur width dans wall, à
@@ -46,6 +46,17 @@ function frame(wall, opening) {
     startD: opening.offset - opening.width / 2,
     endD: opening.offset + opening.width / 2,
   };
+}
+
+/**
+ * Distance entre p et le rectangle d'une ouverture (0 à l'intérieur), pour
+ * la sélection.
+ */
+export function openingDistance(wall, opening, p) {
+  const f = frame(wall, opening);
+  const s = f.along(f.startD, 0);
+  const e = f.along(f.endD, 0);
+  return Math.max(0, projectOnSegment(p, s, e).distance - f.half);
 }
 
 /** Rectangle qui « perce » le mur et axe de l'ouverture. */

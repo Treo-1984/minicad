@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addDoor, addWall, createDocument } from './document.js';
+import '../../domains/architecture/index.js'; // enregistre les types d'architecture
+import { addDoor, addWall } from '../../domains/architecture/elements.js';
+import { createDocument } from './document.js';
 import {
   loadDocument,
   loadSession,
