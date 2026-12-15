@@ -14,6 +14,10 @@ import {
   editingNumbers,
   leaderLayout,
   noteNumberAt,
+  notesLayout,
+  notesResize,
+  notesResizeHandle,
+  wrapLine,
   numberedNotes,
   textDistance,
 } from './model.js';
@@ -303,5 +307,59 @@ describe('repère de note', () => {
     const h = harness('notes');
     h.click(0, 0);
     expect(h.editor.request.list).toBe(true);
+  });
+});
+
+describe('largeur d’un bloc de notes', () => {
+  const block = (width) => ({
+    type: AnnotType.NOTES,
+    at: { x: 0, y: 0 },
+    title: 'NOTES',
+    size: 100,
+    text: 'Isoler toutes les gaines de soufflage dans les combles\nVérifier le VAV',
+    ...(width ? { width } : {}),
+  });
+
+  it('coupe une note entre les mots, et un mot trop long', () => {
+    expect(wrapLine('un deux trois quatre', 9)).toEqual(['un deux', 'trois', 'quatre']);
+    expect(wrapLine('abcdefghij', 4)).toEqual(['abcd', 'efgh', 'ij']);
+    expect(wrapLine('court', Infinity)).toEqual(['court']);
+  });
+
+  it('sans largeur, une rangée par note ; plus étroit, le bloc s’allonge vers le bas', () => {
+    const auto = notesLayout(block());
+    expect(auto.rows.map((r) => r.number)).toEqual(['1.', '2.']);
+    const narrow = notesLayout(block(2000));
+    expect(narrow.width).toBe(2000);
+    expect(narrow.width).toBeLessThan(auto.width);
+    expect(narrow.rows.length).toBeGreaterThan(2);
+    expect(narrow.height).toBeGreaterThan(auto.height);
+    // Les rangées suivantes d'une note n'ont pas de numéro mais gardent la note.
+    expect(narrow.rows[1]).toMatchObject({ number: '', note: 1 });
+    expect(narrow.rows.at(-1)).toMatchObject({ note: 2 });
+  });
+
+  it('la poignée suit le bord droit et la largeur a un minimum', () => {
+    const e = block(2000);
+    expect(notesResizeHandle(e).x).toBe(2000);
+    expect(notesResize(e, { x: 3000, y: 0 })).toEqual({ width: 3000 });
+    const tiny = notesResize(e, { x: 10, y: 0 }).width;
+    expect(tiny).toBe(notesLayout(e).minWidth);
+    expect(notesLayout({ ...e, width: 1 }).width).toBe(notesLayout(e).minWidth);
+  });
+
+  it('le repère de note retrouve la bonne note sur une rangée coupée', () => {
+    const e = block(2000);
+    const { padding, titleHeight, rows } = notesLayout(e);
+    const rowY = (i) => padding * 0.6 + titleHeight + (i + 0.5) * 100 * 1.4;
+    expect(noteNumberAt(e, { x: 500, y: rowY(1) })).toBe(1);
+    expect(noteNumberAt(e, { x: 500, y: rowY(rows.length - 1) })).toBe(2);
+  });
+
+  it('un fichier avec une largeur invalide est refusé', () => {
+    const valid = getElementType(AnnotType.NOTES).isValid;
+    expect(valid(block(2000))).toBe(true);
+    expect(valid(block())).toBe(true);
+    expect(valid({ ...block(), width: -5 })).toBe(false);
   });
 });

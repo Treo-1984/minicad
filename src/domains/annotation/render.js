@@ -53,7 +53,7 @@ export function renderLeader(e) {
 }
 
 export function renderNotes(e) {
-  const { padding, titleHeight, lines, width, height } = notesLayout(e);
+  const { padding, titleHeight, gutter, rows, width, height } = notesLayout(e);
   const g = svgElement('g', { class: 'annot annot-notes', transform: `translate(${e.at.x} ${e.at.y})` });
   g.append(svgElement('rect', { class: 'annot__frame', x: 0, y: 0, width, height, ...NON_SCALING }));
   if (e.title) {
@@ -64,10 +64,19 @@ export function renderNotes(e) {
       }),
     );
   }
+  const top = padding * 0.6 + titleHeight;
   // Pendant la saisie (aperçu), seuls les numéros sont dessinés : le texte
   // est dans l'éditeur posé juste à côté.
-  const shown = e.editing ? editingNumbers(e.text) : lines;
-  g.append(textBlock('annot__text', shown, padding, padding * 0.6 + titleHeight, e.size, 'start'));
+  if (e.editing) {
+    g.append(textBlock('annot__text', editingNumbers(e.text), padding, top, e.size, 'start'));
+    return g;
+  }
+  // Numéros dans leur colonne, texte aligné à droite de celle-ci (une note
+  // qui passe à la ligne garde son retrait).
+  g.append(
+    textBlock('annot__text', rows.map((r) => r.number), padding, top, e.size, 'start'),
+    textBlock('annot__text', rows.map((r) => r.text), padding + gutter, top, e.size, 'start'),
+  );
   return g;
 }
 

@@ -432,6 +432,19 @@ polygon.wall.status--demolished {
   pointer-events: none;
 }
 
+/* Poignée de largeur d'un bloc de notes sélectionné. */
+.resize-handle {
+  fill: #fff;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.drawing__canvas.is-over-handle,
+.drawing__canvas.is-over-handle.is-over-item {
+  cursor: ew-resize;
+}
+
 /* Rectangle de sélection : de gauche à droite (fenêtre) ou l'inverse (capture). */
 .selection-band {
   fill: rgb(29 111 216 / 0.08);

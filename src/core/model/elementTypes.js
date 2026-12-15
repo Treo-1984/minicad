@@ -35,6 +35,10 @@
  *           champs à changer sur une copie collée (ex. nouvelle étiquette)
  * @property {number[]} [sizes]    hauteurs proposées (texte, notes…) : la
  *           hauteur (champ size) se règle avec l'outil Sélection
+ * @property {(e: Element) => Point} [resizeHandle]  poignée de redimension-
+ *           nement, montrée quand l'élément est seul sélectionné
+ * @property {(e: Element, p: Point) => Record<string, unknown>} [resize]
+ *           champs changés quand la poignée est amenée en p
  * @property {(ctx: object, e: Element) => void} [edit]  modifie l'élément
  *           (double-clic avec l'outil Sélection)
  */

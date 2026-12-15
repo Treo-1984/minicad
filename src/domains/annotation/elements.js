@@ -11,6 +11,8 @@ import {
   leaderDistance,
   noteRefDistance,
   notesDistance,
+  notesResize,
+  notesResizeHandle,
   textDistance,
 } from './model.js';
 import { renderLeader, renderNoteRef, renderNotes, renderText } from './render.js';
@@ -48,6 +50,10 @@ export const annotationElementTypes = [
     isValid: isValidAnnotation[AnnotType.NOTES],
     distance: notesDistance,
     render: renderNotes,
+    // Poignée sur le bord droit (outil Sélection) : rétrécir le cadre fait
+    // passer les notes à la ligne.
+    resizeHandle: notesResizeHandle,
+    resize: notesResize,
     edit: editAnnotation,
   },
   {

@@ -31,6 +31,7 @@
  *   at: Point,              // coin supérieur gauche du cadre
  *   title: string,          // « NOTES »
  *   text: string,           // une note par ligne, numérotées au dessin
+ *   width?: number,         // largeur du cadre ; le texte passe à la ligne
  *   size: number,
  * }} NotesBlock
  * @typedef {{
@@ -200,7 +201,8 @@ export const isValidAnnotation = {
     isText(e.text) &&
     isPositive(e.size) &&
     typeof e.title === 'string' &&
-    e.title.length <= TITLE_MAX,
+    e.title.length <= TITLE_MAX &&
+    (e.width === undefined || isPositive(e.width)),
   [AnnotType.NOTE_REF]: (e) =>
     isPoint(e.at) && isId(e.notesId) && isNoteNumber(e.number) && isPositive(e.size),
 };
@@ -280,16 +282,75 @@ export function leaderDistance(e, p) {
   );
 }
 
-/** Dimensions d'un bloc de notes (cadre, titre, marges). */
+/** Nombre minimal de caractères par ligne d'un bloc de notes rétréci. */
+export const NOTE_MIN_CHARS = 8;
+
+/**
+ * Coupe une note en lignes d'au plus maxChars caractères, entre les mots ;
+ * un mot trop long est coupé lui-même.
+ */
+export function wrapLine(text, maxChars) {
+  const length = (s) => [...s].length;
+  if (!(maxChars >= 1) || length(text) <= maxChars) return [text];
+  const rows = [];
+  let row = '';
+  for (let word of text.split(/\s+/)) {
+    while (length(word) > maxChars) {
+      if (row) rows.push(row);
+      row = '';
+      const chars = [...word];
+      rows.push(chars.slice(0, maxChars).join(''));
+      word = chars.slice(maxChars).join('');
+    }
+    if (!word) continue;
+    if (!row) row = word;
+    else if (length(row) + 1 + length(word) <= maxChars) row += ` ${word}`;
+    else {
+      rows.push(row);
+      row = word;
+    }
+  }
+  if (row) rows.push(row);
+  return rows;
+}
+
+/**
+ * Dimensions d'un bloc de notes (cadre, titre, marges) et ses rangées :
+ * { number: '1.' | '', text, note: 1 | null }. Le numéro est dans une
+ * colonne (gutter) ; le texte part à droite, aligné d'une rangée à l'autre.
+ *
+ * Avec une largeur (e.width), chaque note passe à la ligne pour tenir dans
+ * le cadre : le bloc s'allonge vers le bas. Sans largeur, le cadre suit la
+ * plus longue note.
+ */
 export function notesLayout(e) {
   const padding = e.size * 0.8;
   const titleHeight = e.title ? e.size * 1.25 * LINE_HEIGHT + padding * 0.5 : 0;
-  const lines = numberedNotes(e.text);
-  const body = blockSize(lines, e.size);
-  const title = e.title ? blockSize([e.title], e.size * 1.25) : { x: 0, y: 0 };
-  const width = Math.max(body.x, title.x) + padding * 2;
-  const height = padding + titleHeight + body.y + padding * 0.6;
-  return { padding, titleHeight, lines, width, height };
+  const charWidth = e.size * CHAR_WIDTH;
+  const gutter = (String(Math.max(1, noteCount(e))).length + 2) * charWidth;
+  const titleWidth = e.title ? blockSize([e.title], e.size * 1.25).x : 0;
+  const minWidth = Math.max(2 * padding + gutter + NOTE_MIN_CHARS * charWidth, titleWidth + 2 * padding);
+  const fixed = e.width > 0 ? Math.max(e.width, minWidth) : null;
+  const maxChars = fixed ? Math.floor((fixed - 2 * padding - gutter) / charWidth) : Infinity;
+
+  const rows = [];
+  let n = 0;
+  for (const line of textLines(e.text)) {
+    if (line.trim() === '') {
+      rows.push({ number: '', text: '', note: null });
+      continue;
+    }
+    n += 1;
+    const note = n;
+    wrapLine(line.trim(), maxChars).forEach((text, i) =>
+      rows.push({ number: i === 0 ? `${note}.` : '', text, note }),
+    );
+  }
+
+  const longest = Math.max(0, ...rows.map((r) => [...r.text].length));
+  const width = fixed ?? Math.max(2 * padding + gutter + longest * charWidth, titleWidth + 2 * padding);
+  const height = padding + titleHeight + rows.length * e.size * LINE_HEIGHT + padding * 0.6;
+  return { padding, titleHeight, gutter, rows, width, height, minWidth };
 }
 
 /**
@@ -310,29 +371,35 @@ export function notesDistance(e, p) {
   return boxDistance(p, { x0: e.at.x, y0: e.at.y, x1: e.at.x + width, y1: e.at.y + height });
 }
 
+/** Poignée de largeur d'un bloc de notes : milieu du bord droit. */
+export function notesResizeHandle(e) {
+  const { width, height } = notesLayout(e);
+  return { x: e.at.x + width, y: e.at.y + height / 2 };
+}
+
+/** Nouvelle largeur d'un bloc dont le bord droit est amené en p. */
+export function notesResize(e, p) {
+  const { minWidth } = notesLayout(e);
+  return { width: Math.round(Math.max(minWidth, p.x - e.at.x) * 100) / 100 };
+}
+
 /** Nombre de notes (lignes non vides) d'un bloc. */
 export const noteCount = (e) => textLines(e.text).filter((l) => l.trim() !== '').length;
 
 /**
  * Numéro de la note sous le point p dans un bloc de notes : celle de la
- * ligne visée, ou la note la plus proche si p tombe sur le titre, une
+ * rangée visée, ou la note la plus proche si p tombe sur le titre, une
  * ligne vide ou la marge. null si le bloc n'a aucune note.
  */
 export function noteNumberAt(e, p) {
-  const { padding, titleHeight } = notesLayout(e);
-  const lines = textLines(e.text);
+  const { padding, titleHeight, rows } = notesLayout(e);
   const top = e.at.y + padding * 0.6 + titleHeight;
   const row = Math.floor((p.y - top) / (e.size * LINE_HEIGHT));
-  const index = Math.min(lines.length - 1, Math.max(0, row));
-
-  // Numéro de chaque ligne (null pour une ligne vide).
-  let n = 0;
-  const numbers = lines.map((l) => (l.trim() === '' ? null : (n += 1)));
-  if (n === 0) return null;
-  for (let k = 0; k < lines.length; k += 1) {
-    const below = numbers[index + k];
+  const index = Math.min(rows.length - 1, Math.max(0, row));
+  for (let k = 0; k < rows.length; k += 1) {
+    const below = rows[index + k]?.note;
     if (below != null) return below;
-    const above = numbers[index - k];
+    const above = rows[index - k]?.note;
     if (above != null) return above;
   }
   return null;

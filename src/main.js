@@ -22,7 +22,14 @@ import {
   writeToHandle,
 } from './core/io/fileAccess.js';
 import { displayName, parsePlan, PlanFileError, serializePlan, withPlanExtension } from './core/io/planFile.js';
-import { createDocument, elementFinder, getElement, setInfo, snapPoints } from './core/model/document.js';
+import {
+  createDocument,
+  elementFinder,
+  getElement,
+  setInfo,
+  snapPoints,
+  updateElement,
+} from './core/model/document.js';
 import { getElementType, hostIdOf } from './core/model/elementTypes.js';
 import { hitTest } from './core/model/hitTest.js';
 import {
@@ -108,6 +115,7 @@ registerCommonTool(eraseTool);
 const ZOOM_SENSITIVITY = 0.0015;
 const SNAP_PX = 10; // rayon d'accrochage aux extrémités, en pixels
 const HIT_PX = 8; //   tolérance de sélection, en pixels
+const HANDLE_PX = 8; // rayon de prise d'une poignée de redimensionnement, en pixels
 const DRAG_PX = 4; //  déplacement minimal avant qu'un clic devienne un glisser
 const CLIPBOARD_KEY = 'minicad.clipboard';
 const NAV_HINT = 'Molette : zoom · Bouton du milieu ou Espace + glisser : déplacer';
@@ -435,11 +443,42 @@ function dragDelta(drag, input) {
   return { x: target.x - from.x, y: target.y - from.y };
 }
 
+/**
+ * Poignée de redimensionnement de la sélection (ex. bord droit d'un bloc de
+ * notes) : seulement si un seul élément est sélectionné et que son type en
+ * déclare une. @returns {{ id: number, point: Point } | null}
+ */
+function resizeHandleOf(doc) {
+  if (state.selection.length !== 1) return null;
+  const element = getElement(doc, state.selection[0]);
+  const point = element ? getElementType(element.type)?.resizeHandle?.(element) : null;
+  return point ? { id: element.id, point } : null;
+}
+
+/** Le pointeur est-il sur la poignée de redimensionnement ? */
+function isOverHandle(doc) {
+  const handle = resizeHandleOf(doc);
+  if (!handle || !state.pointerScreen) return false;
+  const p = worldToScreen(state.viewport, handle.point);
+  return Math.hypot(p.x - state.pointerScreen.x, p.y - state.pointerScreen.y) <= HANDLE_PX;
+}
+
 /** Début d'un clic ou d'un glisser avec l'outil Sélection. */
 function beginSelectGesture(event) {
   const input = pointerInput();
   if (!input) return;
   const doc = currentDoc();
+  if (isOverHandle(doc)) {
+    state.drag = {
+      pointerId: event.pointerId,
+      startScreen: state.pointerScreen,
+      moved: false,
+      kind: 'resize',
+      id: state.selection[0],
+    };
+    svg.setPointerCapture(event.pointerId);
+    return;
+  }
   const id = hitTest(doc, input.raw, HIT_PX / state.viewport.scale);
   const base = { pointerId: event.pointerId, startScreen: state.pointerScreen, moved: false };
 
@@ -479,13 +518,18 @@ function updateDrag() {
   }
   if (drag.kind === 'move') {
     state.dragDoc = moveElements(currentDoc(), state.selection, dragDelta(drag, input));
+  } else if (drag.kind === 'resize') {
+    const doc = currentDoc();
+    const element = getElement(doc, drag.id);
+    const resize = element ? getElementType(element.type)?.resize : null;
+    if (resize) state.dragDoc = updateElement(doc, drag.id, resize(element, input.raw));
   }
 }
 
 function endDrag(event) {
   const { drag } = state;
   if (!drag || drag.pointerId !== event.pointerId) return;
-  if (drag.kind === 'move') {
+  if (drag.kind === 'move' || drag.kind === 'resize') {
     const moved = state.dragDoc;
     state.drag = null;
     state.dragDoc = null;
@@ -846,6 +890,12 @@ function drawSelection() {
     const half = thick ? (Number(node.getAttribute('stroke-width')) * state.viewport.scale) / 2 : 0;
     nodes.push(screenRect('selection-box', nodeRect(node), 4 + half));
   }
+  // Poignée de redimensionnement (bloc de notes seul sélectionné).
+  const handle = resizeHandleOf(state.dragDoc ?? currentDoc());
+  if (handle) {
+    const p = worldToScreen(state.viewport, handle.point);
+    nodes.push(screenRect('resize-handle', { x0: p.x, y0: p.y, x1: p.x, y1: p.y }, 5));
+  }
   const { drag } = state;
   if (drag?.kind === 'band' && drag.moved && state.pointerScreen) {
     const a = drag.startScreen;
@@ -940,6 +990,10 @@ function render() {
   const overItem =
     tool === selectionTool && ctx !== null && !state.drag && hitTest(doc, ctx.input.raw, ctx.tolerance) !== null;
   svg.classList.toggle('is-over-item', overItem);
+  svg.classList.toggle(
+    'is-over-handle',
+    tool === selectionTool && (state.drag?.kind === 'resize' || (!state.drag && isOverHandle(doc))),
+  );
 
   const cursor = ctx ? (tool.snaps ? ctx.input.point : ctx.input.raw) : null;
   statusX.value = cursor ? formatLength(cursor.x, unitSystem) : '—';
