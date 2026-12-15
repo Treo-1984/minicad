@@ -4,7 +4,8 @@
  * vue.
  *
  * Entrée valide, Maj+Entrée ajoute une ligne, Échap annule. Quitter la zone
- * (clic ailleurs) valide aussi.
+ * (clic ailleurs) valide aussi. En mode « liste » (bloc de notes), Entrée
+ * ajoute une ligne et Ctrl+Entrée valide.
  *
  * Le noyau ne sait pas ce que devient le texte : l'outil qui ouvre l'éditeur
  * fournit la suite (onDone).
@@ -26,6 +27,8 @@ const LINE_HEIGHT = 1.4; // même interligne que le dessin des annotations
  * @property {string} [placeholder]
  * @property {object[]} [preview]           éléments affichés en aperçu pendant
  *           la saisie (ex. la flèche d'une annotation)
+ * @property {boolean} [list]               une ligne par entrée : Entrée ajoute
+ *           une ligne, Ctrl+Entrée valide
  */
 
 /** @param {HTMLElement} container  conteneur positionné (zone de dessin) */
@@ -77,12 +80,19 @@ export function createTextEditor(container) {
 
   area.addEventListener('keydown', (event) => {
     event.stopPropagation(); // les raccourcis du dessin ne s'appliquent pas ici
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (event.key !== 'Enter' || event.isComposing) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close(false);
+      }
+      return;
+    }
+    const validate = current?.request.list
+      ? event.ctrlKey || event.metaKey
+      : !event.shiftKey;
+    if (validate) {
       event.preventDefault();
       close(true);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      close(false);
     }
   });
   area.addEventListener('input', fit);

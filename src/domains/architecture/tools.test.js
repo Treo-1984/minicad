@@ -111,7 +111,8 @@ describe('déclaration des outils', () => {
   it('propose une valeur par défaut présente dans chaque liste', () => {
     for (const tool of architectureTools) {
       for (const option of tool.options ?? []) {
-        expect(option.values).toContain(option.default);
+        const values = option.values ?? option.choices.map((c) => c.value);
+        expect(values).toContain(option.default);
       }
     }
   });

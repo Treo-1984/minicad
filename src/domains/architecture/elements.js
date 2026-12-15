@@ -4,24 +4,31 @@
  * Toutes les longueurs sont en millimètres.
  *
  * @typedef {{ x: number, y: number }} Point
- * @typedef {{ id: number, type: 'line', a: Point, b: Point }} Line
- * @typedef {{ id: number, type: 'wall', a: Point, b: Point, thickness: number }} Wall
+ * @typedef {import('../../core/model/status.js').Status} Status
+ * @typedef {{ id: number, type: 'line', a: Point, b: Point, status?: Status }} Line
+ * @typedef {{ id: number, type: 'wall', a: Point, b: Point, thickness: number, status?: Status }} Wall
  * @typedef {{
  *   id: number, type: 'door', wallId: number,
  *   offset: number,          // distance du début du mur (a) au centre de la porte
  *   width: number,           // largeur de l'ouverture
  *   swing: 1 | -1,           // côté d'ouverture (voir sideOfSegment)
  *   hinge: 'start' | 'end',  // charnière du côté de a ou de b
+ *   status?: Status,
  * }} Door
  * @typedef {{
  *   id: number, type: 'window', wallId: number,
  *   offset: number,          // distance du début du mur (a) au centre de la fenêtre
  *   width: number,
+ *   status?: Status,
  * }} Window
+ *
+ * Le statut (nouveau, existant, démantelé) est absent des plans enregistrés
+ * avant son ajout : l'élément est alors nouveau.
  */
 
-import { projectOnSegment, samePoint } from '../../core/geometry/segment.js';
+import { distance, projectOnSegment, samePoint } from '../../core/geometry/segment.js';
 import { addElement, getElement } from '../../core/model/document.js';
+import { DEFAULT_STATUS, isOptionalStatus, statusClass } from '../../core/model/status.js';
 import { isFiniteNumber, isId, isPoint, isPositive } from '../../core/model/validate.js';
 import { NON_SCALING, svgElement, svgLine, svgPoints } from '../../core/view/svg.js';
 import { doorGeometry, openingDistance, windowGeometry } from './opening.js';
@@ -36,29 +43,29 @@ export const ArchType = Object.freeze({
 // --- Création --------------------------------------------------------------
 
 /** Ajoute une ligne. Un segment de longueur nulle est ignoré. */
-export function addLine(doc, a, b) {
+export function addLine(doc, a, b, status = DEFAULT_STATUS) {
   if (samePoint(a, b)) return doc;
-  return addElement(doc, { type: ArchType.LINE, a: { ...a }, b: { ...b } });
+  return addElement(doc, { type: ArchType.LINE, a: { ...a }, b: { ...b }, status });
 }
 
 /** Ajoute un mur. Un segment de longueur nulle est ignoré. */
-export function addWall(doc, a, b, thickness) {
+export function addWall(doc, a, b, thickness, status = DEFAULT_STATUS) {
   if (samePoint(a, b) || !(thickness > 0)) return doc;
-  return addElement(doc, { type: ArchType.WALL, a: { ...a }, b: { ...b }, thickness });
+  return addElement(doc, { type: ArchType.WALL, a: { ...a }, b: { ...b }, thickness, status });
 }
 
 const isWall = (element) => element?.type === ArchType.WALL;
 
 /** Ajoute une porte dans un mur existant. */
-export function addDoor(doc, { wallId, offset, width, swing, hinge }) {
+export function addDoor(doc, { wallId, offset, width, swing, hinge, status = DEFAULT_STATUS }) {
   if (!isWall(getElement(doc, wallId))) return doc;
-  return addElement(doc, { type: ArchType.DOOR, wallId, offset, width, swing, hinge });
+  return addElement(doc, { type: ArchType.DOOR, wallId, offset, width, swing, hinge, status });
 }
 
 /** Ajoute une fenêtre dans un mur existant. */
-export function addWindow(doc, { wallId, offset, width }) {
+export function addWindow(doc, { wallId, offset, width, status = DEFAULT_STATUS }) {
   if (!isWall(getElement(doc, wallId))) return doc;
-  return addElement(doc, { type: ArchType.WINDOW, wallId, offset, width });
+  return addElement(doc, { type: ArchType.WINDOW, wallId, offset, width, status });
 }
 
 // --- Recherche -------------------------------------------------------------
@@ -89,7 +96,7 @@ export function nearestWall(doc, p, tolerance) {
 
 function renderDoor(wall, door) {
   const g = doorGeometry(wall, door);
-  const group = svgElement('g', { class: 'door' });
+  const group = svgElement('g', { class: `door ${statusClass(door)}` });
   group.append(
     svgElement('polygon', { class: 'opening', points: svgPoints(g.opening) }),
     svgLine('door__leaf', g.hinge, g.leafEnd),
@@ -104,7 +111,7 @@ function renderDoor(wall, door) {
 
 function renderWindow(wall, win) {
   const g = windowGeometry(wall, win);
-  const group = svgElement('g', { class: 'window' });
+  const group = svgElement('g', { class: `window ${statusClass(win)}` });
   group.append(
     svgElement('polygon', { class: 'opening', points: svgPoints(g.opening) }),
     ...g.faces.map(([a, b]) => svgLine('window__frame', a, b)),
@@ -113,6 +120,41 @@ function renderWindow(wall, win) {
     svgLine('window__frame', g.opening[1], g.opening[2]),
   );
   return group;
+}
+
+/**
+ * Mur : un trait de l'épaisseur du mur. Démantelé, seul son contour est
+ * dessiné, en tirets.
+ */
+function renderWall(e) {
+  const cls = `wall ${statusClass(e)}`;
+  if (e.status !== 'demolished') {
+    return svgLine(cls, e.a, e.b, { 'stroke-width': e.thickness, 'vector-effect': 'none' });
+  }
+  const length = distance(e.a, e.b);
+  const h = e.thickness / 2;
+  const n = { x: (-(e.b.y - e.a.y) / length) * h, y: ((e.b.x - e.a.x) / length) * h };
+  const corners = [
+    { x: e.a.x + n.x, y: e.a.y + n.y },
+    { x: e.b.x + n.x, y: e.b.y + n.y },
+    { x: e.b.x - n.x, y: e.b.y - n.y },
+    { x: e.a.x - n.x, y: e.a.y - n.y },
+  ];
+  return svgElement('polygon', { class: cls, points: svgPoints(corners), ...NON_SCALING });
+}
+
+/**
+ * Déplace une ouverture seule : elle glisse le long de son mur, de la
+ * composante du déplacement parallèle au mur.
+ */
+function slideOpening(e, d, find) {
+  const wall = find(e.wallId);
+  if (!wall) return e;
+  const length = distance(wall.a, wall.b);
+  if (length < e.width) return e;
+  const along = (d.x * (wall.b.x - wall.a.x) + d.y * (wall.b.y - wall.a.y)) / length;
+  const offset = Math.min(length - e.width / 2, Math.max(e.width / 2, e.offset + along));
+  return offset === e.offset ? e : { ...e, offset };
 }
 
 // --- Définitions pour le noyau ----------------------------------------------
@@ -125,10 +167,16 @@ function openingType(type, isValidOwnFields, render) {
     type,
     layer: 20, // au-dessus des murs : « perce » le mur
     hitPriority: 1,
-    hostId: (e) => e.wallId,
+    hostField: 'wallId',
     hostType: ArchType.WALL,
+    statusable: true,
+    translate: slideOpening,
     isValid: (e) =>
-      isId(e.wallId) && isFiniteNumber(e.offset) && isPositive(e.width) && isValidOwnFields(e),
+      isId(e.wallId) &&
+      isFiniteNumber(e.offset) &&
+      isPositive(e.width) &&
+      isOptionalStatus(e.status) &&
+      isValidOwnFields(e),
     distance: (e, p, find) => {
       const wall = find(e.wallId);
       return wall ? openingDistance(wall, e, p) : Infinity;
@@ -145,10 +193,12 @@ export const architectureElementTypes = [
   {
     type: ArchType.WALL,
     layer: 10,
-    isValid: (e) => isPoint(e.a) && isPoint(e.b) && isPositive(e.thickness),
+    statusable: true,
+    isValid: (e) =>
+      isPoint(e.a) && isPoint(e.b) && isPositive(e.thickness) && isOptionalStatus(e.status),
     snapPoints: segmentEnds,
     distance: segmentDistance,
-    render: (e) => svgLine('wall', e.a, e.b, { 'stroke-width': e.thickness, 'vector-effect': 'none' }),
+    render: renderWall,
   },
   openingType(
     ArchType.DOOR,
@@ -159,9 +209,10 @@ export const architectureElementTypes = [
   {
     type: ArchType.LINE,
     layer: 30, // traits fins par-dessus tout le reste
-    isValid: (e) => isPoint(e.a) && isPoint(e.b),
+    statusable: true,
+    isValid: (e) => isPoint(e.a) && isPoint(e.b) && isOptionalStatus(e.status),
     snapPoints: segmentEnds,
     distance: segmentDistance,
-    render: (e) => svgLine('plan-line', e.a, e.b),
+    render: (e) => svgLine(`plan-line ${statusClass(e)}`, e.a, e.b),
   },
 ];

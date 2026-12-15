@@ -6,6 +6,7 @@
  * pour rester lisibles.
  */
 
+import { statusClass } from '../../core/model/status.js';
 import { NON_SCALING, svgElement, svgLine } from '../../core/view/svg.js';
 import {
   CONTROLLER_HALF,
@@ -24,7 +25,7 @@ const TAG_SIZE = 90;
 
 function placed(className, e, rotation = 0) {
   const transform = `translate(${e.at.x} ${e.at.y})${rotation ? ` rotate(${rotation})` : ''}`;
-  return svgElement('g', { class: `ctrl ${className}`, transform });
+  return svgElement('g', { class: `ctrl ${className} ${statusClass(e)}`, transform });
 }
 
 /** Texte centré en (x, y), toujours à l'endroit malgré la rotation du bloc. */
@@ -198,7 +199,7 @@ const WIRE_MARK_MIN_LENGTH = 600;
  */
 export function renderWire(e) {
   const kind = WIRE_KINDS[e.kind] ? e.kind : 'legacy';
-  const g = svgElement('g', { class: `ctrl-wire ctrl-wire--${kind}` });
+  const g = svgElement('g', { class: `ctrl-wire ctrl-wire--${kind} ${statusClass(e)}` });
   g.append(svgLine('ctrl-wire__line', e.a, e.b));
 
   const mark = WIRE_KINDS[e.kind]?.mark;

@@ -7,6 +7,7 @@
  */
 
 import { samePoint } from '../../core/geometry/segment.js';
+import { STATUS_OPTION } from '../../core/model/status.js';
 import { MM_PER_INCH } from '../../core/units/units.js';
 import {
   addDevice,
@@ -54,9 +55,11 @@ const ROTATION_OPTION = {
  * @param {object} config
  * @param {(point, options) => object} config.shape  champs du bloc (sans étiquette)
  */
-function placeTool({ shape, ...tool }) {
+function placeTool({ shape: shapeOf, ...tool }) {
+  const shape = (at, o) => ({ ...shapeOf(at, o), status: o.status });
   return {
     ...tool,
+    options: [...tool.options, STATUS_OPTION],
     snaps: true,
 
     click({ doc, input, options, commit }) {
@@ -78,7 +81,7 @@ const wireTool = {
   keyLabel: 'K',
   hint: 'Cliquer de bloc en bloc · Maj : orthogonal · Échap ou clic droit : terminer',
   snaps: true,
-  options: [choice('kind', 'Type', WIRE_KINDS, '24v')],
+  options: [choice('kind', 'Type', WIRE_KINDS, '24v'), STATUS_OPTION],
   anchor: (session) => session.start ?? null,
 
   click({ doc, input, options, session, commit }) {
@@ -87,7 +90,7 @@ const wireTool = {
     } else if (samePoint(session.start, input.point)) {
       session.start = null;
     } else {
-      commit(addWire(doc, session.start, input.point, options.kind));
+      commit(addWire(doc, session.start, input.point, options.kind, options.status));
       session.start = input.point;
     }
   },
@@ -95,7 +98,9 @@ const wireTool = {
   preview({ input, options, session }) {
     if (!session.start || samePoint(session.start, input.point)) return null;
     return {
-      elements: [{ type: CtrlType.WIRE, a: session.start, b: input.point, kind: options.kind }],
+      elements: [
+        { type: CtrlType.WIRE, a: session.start, b: input.point, kind: options.kind, status: options.status },
+      ],
       measure: { a: session.start, b: input.point },
     };
   },

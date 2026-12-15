@@ -38,7 +38,8 @@ src/
     units/              formatage des longueurs (mm ↔ pi-po)
     geometry/           grille adaptative, accrochage, segments
     model/              document, registre des types d'éléments,
-                        annulation, sélection, sauvegarde locale
+                        annulation, sélection (déplacer, copier-coller),
+                        statut nouveau/existant/démantelé, sauvegarde locale
     io/                 fichiers .minicad : format, ouverture, enregistrement
     tools/              registre des domaines et outils, gomme
     ui/                 onglets et barre d'options (ruban), menu Fichier,
@@ -47,7 +48,8 @@ src/
   domains/
     index.js            liste des domaines (ordre des onglets)
     architecture/       murs, portes, fenêtres, lignes : éléments et outils
-    annotation/         texte libre, annotations fléchées, blocs de notes
+    annotation/         texte libre, annotations fléchées, blocs de notes,
+                        repères de note
   main.js               assemble le noyau, les domaines et l'interface
 ```
 
@@ -69,6 +71,14 @@ doublon au démarrage.
 - **Ouvertures** : une porte ou une fenêtre n'a pas de coordonnées propres ;
   elle est rattachée à un mur (position le long du mur). Supprimer le mur
   supprime ses ouvertures.
+- **Statut** : murs, portes, fenêtres, lignes, gaines, unités, diffuseurs,
+  blocs de contrôle et câblage portent un statut (nouveau, existant,
+  démantelé), choisi dans le ruban avant de dessiner ou appliqué à une
+  sélection. Un élément d'un ancien plan, sans statut, est nouveau.
+- **Repère de note** : un hexagone qui porte le numéro d'une note d'un bloc
+  de notes ; il est supprimé avec son bloc. Le numéro ne suit pas
+  automatiquement si on insère une note plus haut (double-clic pour le
+  changer).
 - **Sauvegarde** : le plan est enregistré automatiquement dans le
   `localStorage` du navigateur et validé à la relecture.
 
@@ -77,8 +87,17 @@ doublon au démarrage.
 | Touche | Action |
 | --- | --- |
 | M / P / F / L | Mur, Porte, Fenêtre, Ligne (onglet Architecture) |
-| X / N / Q | Texte, Annotation fléchée, Notes (onglet Annotations) |
+| A / O / W | Gaine rectangulaire, ronde, en trait simple sans dimension (onglet Ventilation) |
+| X / N / Q / H | Texte, Annotation fléchée, Notes, Repère de note (onglet Annotations) |
 | G | Gomme (tous les onglets) |
+| Échap (sans action en cours) | Outil Sélection |
+| Clic / Maj+clic | Choisir un élément / l'ajouter ou le retirer de la sélection |
+| Glisser | Déplacer la sélection (s'accroche aux extrémités et à la grille) |
+| Glisser dans le vide | Rectangle : de gauche à droite, ce qui est dedans ; de droite à gauche, ce qu'il touche |
+| Double-clic | Modifier un texte, un bloc de notes, le numéro d'un repère |
+| Suppr / Flèches (Maj : grand pas) | Effacer / déplacer la sélection |
+| Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+A | Copier / couper / coller sous le curseur / tout sélectionner |
+| Entrée / Ctrl+Entrée (bloc de notes) | Note suivante / valider |
 | Maj (maintenue) | Segment horizontal ou vertical |
 | Échap ou clic droit | Terminer la suite de segments |
 | R | Inverser la charnière (outil Porte) ; pivoter (outil Texte) |

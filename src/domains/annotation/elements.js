@@ -9,10 +9,12 @@ import {
   AnnotType,
   isValidAnnotation,
   leaderDistance,
+  noteRefDistance,
   notesDistance,
   textDistance,
 } from './model.js';
-import { renderLeader, renderNotes, renderText } from './render.js';
+import { renderLeader, renderNoteRef, renderNotes, renderText } from './render.js';
+import { editAnnotation, editNoteRef } from './tools.js';
 
 const ANNOTATION_LAYER = 70;
 
@@ -25,6 +27,7 @@ export const annotationElementTypes = [
     isValid: isValidAnnotation[AnnotType.TEXT],
     distance: textDistance,
     render: renderText,
+    edit: editAnnotation,
   },
   {
     type: AnnotType.LEADER,
@@ -33,6 +36,7 @@ export const annotationElementTypes = [
     isValid: isValidAnnotation[AnnotType.LEADER],
     distance: leaderDistance,
     render: renderLeader,
+    edit: editAnnotation,
   },
   {
     type: AnnotType.NOTES,
@@ -41,5 +45,21 @@ export const annotationElementTypes = [
     isValid: isValidAnnotation[AnnotType.NOTES],
     distance: notesDistance,
     render: renderNotes,
+    edit: editAnnotation,
+  },
+  {
+    // Repère de note : dépend de son bloc de notes (supprimé avec lui).
+    // Copié seul, il renvoie toujours au même bloc.
+    type: AnnotType.NOTE_REF,
+    layer: ANNOTATION_LAYER,
+    hitPriority: 3, // passe devant le bloc de notes ou le texte qu'il recouvre
+    hostField: 'notesId',
+    hostType: AnnotType.NOTES,
+    pasteKeepsHost: true,
+    isValid: isValidAnnotation[AnnotType.NOTE_REF],
+    distance: noteRefDistance,
+    snapPoints: (e) => [e.at],
+    render: renderNoteRef,
+    edit: editNoteRef,
   },
 ];

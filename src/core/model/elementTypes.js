@@ -24,6 +24,17 @@
  * @property {(e: Element) => number | null} [hostId]  élément hôte : si
  *           l'hôte est supprimé, cet élément l'est aussi
  * @property {string} [hostType]     type exigé pour l'hôte (ex. 'wall')
+ * @property {string} [hostField]    champ qui porte l'id de l'hôte (ex.
+ *           'wallId') : sert à recopier l'élément avec son hôte
+ * @property {boolean} [pasteKeepsHost]  collé sans son hôte, l'élément garde
+ *           le même hôte (ex. repère de note) ; sinon il n'est pas collé
+ * @property {(e: Element, d: Point, find: FindElement) => Element} [translate]
+ *           élément déplacé de d ; par défaut, tous ses points sont décalés
+ * @property {boolean} [statusable]  porte un statut (nouveau, existant…)
+ * @property {(e: Element, doc: object) => Record<string, unknown>} [pasteFields]
+ *           champs à changer sur une copie collée (ex. nouvelle étiquette)
+ * @property {(ctx: object, e: Element) => void} [edit]  modifie l'élément
+ *           (double-clic avec l'outil Sélection)
  */
 
 const registry = new Map();
@@ -33,7 +44,10 @@ export function registerElementType(definition) {
   if (registry.has(definition.type)) {
     throw new Error(`Type d'élément déjà enregistré : ${definition.type}`);
   }
-  registry.set(definition.type, { hitPriority: 0, ...definition });
+  const hostId =
+    definition.hostId ??
+    (definition.hostField ? (e) => e[definition.hostField] ?? null : undefined);
+  registry.set(definition.type, { hitPriority: 0, ...definition, hostId });
 }
 
 /** @returns {ElementType | null} */

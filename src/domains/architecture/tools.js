@@ -6,6 +6,7 @@
  */
 
 import { samePoint } from '../../core/geometry/segment.js';
+import { STATUS_OPTION } from '../../core/model/status.js';
 import { MM_PER_INCH } from '../../core/units/units.js';
 import { addDoor, addLine, addWall, addWindow, ArchType, nearestWall } from './elements.js';
 import { placeOpening } from './opening.js';
@@ -95,9 +96,10 @@ export const architectureTools = [
     keyLabel: 'M',
     options: [
       { kind: 'length', id: 'thickness', label: 'Épaisseur', values: WALL_THICKNESSES, default: inches(6) },
+      STATUS_OPTION,
     ],
-    shape: (a, b, o) => ({ type: ArchType.WALL, a, b, thickness: o.thickness }),
-    add: (doc, a, b, o) => addWall(doc, a, b, o.thickness),
+    shape: (a, b, o) => ({ type: ArchType.WALL, a, b, thickness: o.thickness, status: o.status }),
+    add: (doc, a, b, o) => addWall(doc, a, b, o.thickness, o.status),
   }),
 
   openingTool({
@@ -117,12 +119,14 @@ export const architectureTools = [
         key: 'KeyR',
         keyLabel: 'R',
       },
+      STATUS_OPTION,
     ],
     shape: (base, placement, o) => ({
       ...base,
       type: ArchType.DOOR,
       swing: placement.swing,
       hinge: o.hinge,
+      status: o.status,
     }),
     add: (doc, { type, ...door }) => addDoor(doc, door),
   }),
@@ -135,8 +139,9 @@ export const architectureTools = [
     hint: 'Cliquer sur un mur',
     options: [
       { kind: 'length', id: 'width', label: 'Largeur', values: WINDOW_WIDTHS, default: inches(36) },
+      STATUS_OPTION,
     ],
-    shape: (base) => ({ ...base, type: ArchType.WINDOW }),
+    shape: (base, placement, o) => ({ ...base, type: ArchType.WINDOW, status: o.status }),
     add: (doc, { type, ...win }) => addWindow(doc, win),
   }),
 
@@ -145,8 +150,8 @@ export const architectureTools = [
     label: 'Ligne',
     key: 'KeyL',
     keyLabel: 'L',
-    options: [],
-    shape: (a, b) => ({ type: ArchType.LINE, a, b }),
-    add: (doc, a, b) => addLine(doc, a, b),
+    options: [STATUS_OPTION],
+    shape: (a, b, o) => ({ type: ArchType.LINE, a, b, status: o.status }),
+    add: (doc, a, b, o) => addLine(doc, a, b, o.status),
   }),
 ];

@@ -12,6 +12,7 @@ import {
   AnnotType,
   cleanText,
   leaderLayout,
+  noteNumberAt,
   numberedNotes,
   textDistance,
 } from './model.js';
@@ -230,5 +231,43 @@ describe('fichier', () => {
     const { doc: read, skipped } = parsePlan(serializePlan(doc));
     expect(skipped).toBe(0);
     expect(read.elements).toEqual(doc.elements);
+  });
+});
+
+describe('repère de note', () => {
+  const notes = () =>
+    addNotes(createDocument(), { at: { x: 0, y: 0 }, title: 'NOTES', text: 'Un\n\nDeux\nTrois', size: 100 });
+
+  it('trouve le numéro de la note visée, en sautant les lignes vides', () => {
+    const block = notes().elements[0];
+    const top = 100 * 0.8 * 0.6 + (100 * 1.25 * 1.4 + 100 * 0.8 * 0.5); // marge + titre
+    const row = (i) => ({ x: 200, y: top + 100 * 1.4 * (i + 0.5) });
+    expect(noteNumberAt(block, row(0))).toBe(1);
+    expect(noteNumberAt(block, row(2))).toBe(2);
+    expect(noteNumberAt(block, row(3))).toBe(3);
+    expect(noteNumberAt(block, { x: 200, y: 10 })).toBe(1); // sur le titre
+  });
+
+  it('choisit une note puis en pose le numéro autant de fois que voulu', () => {
+    const h = harness('note-ref', notes());
+    h.click(200, 400); // sur la 2e ligne non vide du bloc
+    expect(h.session.ref).toMatchObject({ notesId: 1 });
+    h.click(5000, 0);
+    h.click(6000, 0);
+    const refs = h.doc.elements.filter((e) => e.type === AnnotType.NOTE_REF);
+    expect(refs).toHaveLength(2);
+    expect(refs[0].number).toBe(h.session.ref.number);
+  });
+
+  it('ne pose rien tant qu’aucune note n’est choisie', () => {
+    const h = harness('note-ref', notes());
+    h.click(5000, 0);
+    expect(h.doc.elements).toHaveLength(1);
+  });
+
+  it('valide les blocs de notes en mode liste (Entrée : note suivante)', () => {
+    const h = harness('notes');
+    h.click(0, 0);
+    expect(h.editor.request.list).toBe(true);
   });
 });

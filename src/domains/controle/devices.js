@@ -33,6 +33,7 @@
 
 import { projectOnSegment, samePoint } from '../../core/geometry/segment.js';
 import { addElement } from '../../core/model/document.js';
+import { DEFAULT_STATUS, isOptionalStatus } from '../../core/model/status.js';
 import { isPoint, isPositive } from '../../core/model/validate.js';
 
 export const CtrlType = Object.freeze({
@@ -149,9 +150,9 @@ export function addDevice(doc, fields) {
 }
 
 /** Ajoute un segment de câblage. Un segment de longueur nulle est ignoré. */
-export function addWire(doc, a, b, kind = '24v') {
+export function addWire(doc, a, b, kind = '24v', status = DEFAULT_STATUS) {
   if (samePoint(a, b)) return doc;
-  return addElement(doc, { type: CtrlType.WIRE, a: { ...a }, b: { ...b }, kind });
+  return addElement(doc, { type: CtrlType.WIRE, a: { ...a }, b: { ...b }, kind, status });
 }
 
 // --- Géométrie -------------------------------------------------------------
@@ -232,7 +233,8 @@ export function vavInletPoint(e) {
 const isTag = (v) => typeof v === 'string' && v.length > 0 && v.length <= 32;
 const isRotation = (v) => ROTATIONS.includes(v);
 
-export const isValidDevice = {
+/** Champs propres à chaque type, sans le statut (facultatif, voir plus bas). */
+const isValidOwnFields = {
   [CtrlType.SENSOR]: (e) => isPoint(e.at) && isTag(e.tag) && Object.hasOwn(SENSOR_KINDS, e.kind),
   [CtrlType.THERMOSTAT]: (e) => isPoint(e.at) && isTag(e.tag),
   [CtrlType.CONTROLLER]: (e) => isPoint(e.at) && isTag(e.tag),
@@ -246,4 +248,15 @@ export const isValidDevice = {
     !samePoint(e.a, e.b) &&
     (e.kind === undefined || Object.hasOwn(WIRE_KINDS, e.kind)),
 };
+
+/**
+ * Validation des blocs et du câblage. Le statut (nouveau, existant,
+ * démantelé) est absent des plans enregistrés avant son ajout.
+ */
+export const isValidDevice = Object.fromEntries(
+  Object.entries(isValidOwnFields).map(([type, isValid]) => [
+    type,
+    (e) => isValid(e) && isOptionalStatus(e.status),
+  ]),
+);
 

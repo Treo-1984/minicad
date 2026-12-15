@@ -7,6 +7,7 @@ import {
   ductDistance,
   isValidVent,
   legendDistance,
+  nextUnitName,
   unitDistance,
   VentType,
 } from './model.js';
@@ -28,6 +29,7 @@ export const ventilationElementTypes = [
     layer: DUCT_LAYER,
     hitPriority: 1, // une gaine posée sur un mur passe devant lui
     isValid: isValidVent[VentType.DUCT],
+    statusable: true,
     distance: ductDistance,
     snapPoints: (e) => e.points,
     render: renderDuct,
@@ -37,7 +39,13 @@ export const ventilationElementTypes = [
     layer: UNIT_LAYER,
     hitPriority: 1,
     isValid: isValidVent[VentType.UNIT],
+    statusable: true,
     distance: unitDistance,
+    // Une copie d'UTA-1 devient la prochaine unité libre (UTA-3…).
+    pasteFields: (e, doc) => {
+      const match = /^([A-Za-z0-9]+)-\d+$/.exec(e.name);
+      return match ? { name: nextUnitName(doc, match[1]) } : {};
+    },
     snapPoints: (e) => [e.at],
     render: renderUnit,
   },
@@ -46,6 +54,7 @@ export const ventilationElementTypes = [
     layer: DIFFUSER_LAYER,
     hitPriority: 2, // un diffuseur posé sur une gaine passe devant elle
     isValid: isValidVent[VentType.DIFFUSER],
+    statusable: true,
     distance: diffuserDistance,
     snapPoints: (e) => [e.at],
     render: renderDiffuser,

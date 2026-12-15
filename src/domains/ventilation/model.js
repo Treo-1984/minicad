@@ -9,13 +9,14 @@
  *
  * @typedef {{ x: number, y: number }} Point
  * @typedef {'new' | 'existing' | 'demolished'} Status
- * @typedef {'rect' | 'round'} DuctShape
+ * @typedef {'rect' | 'round' | 'line'} DuctShape
+ *           line : gaine en trait simple, sans largeur ni dimension inscrite
  *
  * @typedef {{
  *   id: number, type: 'duct',
  *   points: Point[],        // axe de la gaine, au moins 2 points
  *   shape: DuctShape,
- *   width: number,          // largeur vue en plan (diamètre si ronde)
+ *   width?: number,         // largeur vue en plan (diamètre si ronde) ; absente en trait simple
  *   height?: number,        // hauteur (rectangulaire seulement)
  *   status: Status,
  * }} Duct
@@ -45,6 +46,7 @@
 
 import { projectOnSegment, samePoint } from '../../core/geometry/segment.js';
 import { addElement } from '../../core/model/document.js';
+import { isStatus, STATUSES } from '../../core/model/status.js';
 import { isPoint, isPositive } from '../../core/model/validate.js';
 import { MM_PER_INCH } from '../../core/units/units.js';
 
@@ -58,17 +60,14 @@ export const VentType = Object.freeze({
 /**
  * Statut d'un élément, montré par le type de trait (voir la légende) :
  * nouveau en trait plein épais, existant en trait plein mince et gris,
- * démantelé en tirets.
+ * démantelé en tirets. Commun à tous les domaines (core/model/status.js).
  */
-export const STATUSES = {
-  new: { label: 'Nouveau' },
-  existing: { label: 'Existant' },
-  demolished: { label: 'Démantelé' },
-};
+export { isStatus, STATUSES };
 
 export const DUCT_SHAPES = {
   rect: { label: 'Rectangulaire' },
   round: { label: 'Ronde' },
+  line: { label: 'Trait simple' },
 };
 
 export const ROTATIONS = [0, 90, 180, 270];
@@ -77,14 +76,10 @@ export const ROTATIONS = [0, 90, 180, 270];
 export const UNIT_NAME_PREFIX = 'UTA';
 export const UNIT_NAME_MAX = 32;
 
-// --- Statut -----------------------------------------------------------------
-
-export const isStatus = (v) => Object.hasOwn(STATUSES, v);
-
 // --- Gaines -----------------------------------------------------------------
 
 /** Demi-largeur d'une gaine vue en plan. */
-export const ductHalf = (e) => e.width / 2;
+export const ductHalf = (e) => (e.shape === 'line' ? 0 : e.width / 2);
 
 function unit(a, b) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
@@ -122,12 +117,14 @@ export function cleanPoints(points) {
 
 /** Champs de taille et de statut d'une gaine (sans son axe). */
 export function ductSpec({ shape, width, height, status }) {
+  if (shape === 'line') return { shape, status };
   return shape === 'rect' ? { shape, width, height, status } : { shape, width, status };
 }
 
 /** Deux gaines de mêmes forme, taille et statut (peuvent être prolongées l'une par l'autre). */
 export const sameSpec = (a, b) =>
-  a.shape === b.shape && a.width === b.width && a.status === b.status &&
+  a.shape === b.shape && a.status === b.status &&
+  (a.shape === 'line' || a.width === b.width) &&
   (a.shape !== 'rect' || a.height === b.height);
 
 /** Ajoute une gaine. Retourne le même document si l'axe a moins de 2 points. */
@@ -212,10 +209,17 @@ const ROUND_ELBOW_RADIUS = 1.5;
  * (coude rond à grand rayon).
  *
  * @param {Duct} e
- * @returns {{ walls: string[], vanes: string[], label: { at: Point, angle: number, size: number, text: string } }}
+ * Une gaine en trait simple n'a qu'un trait (son axe), sans aubes ni
+ * inscription (label null).
+ *
+ * @returns {{ walls: string[], vanes: string[], label: { at: Point, angle: number, size: number, text: string } | null }}
  */
 export function ductOutline(e) {
   const pts = e.points;
+  if (e.shape === 'line') {
+    const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${round(p.x)} ${round(p.y)}`).join('');
+    return { walls: [d], vanes: [], label: null };
+  }
   const h = ductHalf(e);
   const dirs = [];
   for (let i = 0; i < pts.length - 1; i += 1) dirs.push(unit(pts[i], pts[i + 1]));
@@ -540,7 +544,7 @@ export const isValidVent = {
   [VentType.DUCT]: (e) =>
     isDuctAxis(e.points) &&
     Object.hasOwn(DUCT_SHAPES, e.shape) &&
-    isPositive(e.width) &&
+    (e.shape === 'line' || isPositive(e.width)) &&
     (e.shape !== 'rect' || isPositive(e.height)) &&
     isStatus(e.status),
   [VentType.UNIT]: (e) =>

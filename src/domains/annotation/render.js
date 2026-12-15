@@ -7,7 +7,7 @@
  */
 
 import { NON_SCALING, svgElement, svgLine, svgPoints } from '../../core/view/svg.js';
-import { LINE_HEIGHT, leaderLayout, notesLayout, textLines } from './model.js';
+import { LINE_HEIGHT, leaderLayout, noteRefHexagon, notesLayout, textLines } from './model.js';
 
 /**
  * Bloc de lignes : la première ligne occupe [top, top + interligne].
@@ -65,5 +65,17 @@ export function renderNotes(e) {
     );
   }
   g.append(textBlock('annot__text', lines, padding, padding * 0.6 + titleHeight, e.size, 'start'));
+  return g;
+}
+
+/** Repère de note : hexagone portant le numéro de la note. */
+export function renderNoteRef(e) {
+  const g = svgElement('g', { class: 'annot annot-note-ref' });
+  g.append(
+    svgElement('polygon', { class: 'annot__frame', points: svgPoints(noteRefHexagon(e)), ...NON_SCALING }),
+    textBlock('annot__text annot__ref-number', [String(e.number)], e.at.x, e.at.y - (e.size * LINE_HEIGHT) / 2, e.size, 'middle', {
+      'font-weight': 700,
+    }),
+  );
   return g;
 }

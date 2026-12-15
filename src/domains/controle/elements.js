@@ -7,6 +7,8 @@ import {
   deviceDistance,
   deviceSnapPoints,
   isValidDevice,
+  nextTag,
+  tagPrefix,
   vavInletPoint,
   wireDistance,
 } from './devices.js';
@@ -28,7 +30,10 @@ function deviceType(type, render, extra = {}) {
     type,
     layer: DEVICE_LAYER,
     hitPriority: 1, // un bloc posé sur un mur passe devant lui
+    statusable: true,
     isValid: isValidDevice[type],
+    // Une copie reçoit la prochaine étiquette libre (T-1 → T-4…).
+    pasteFields: (e, doc) => ({ tag: nextTag(doc, tagPrefix(e)) }),
     distance: deviceDistance,
     snapPoints: deviceSnapPoints,
     render,
@@ -41,6 +46,7 @@ export const controlElementTypes = [
   {
     type: CtrlType.WIRE,
     layer: WIRE_LAYER,
+    statusable: true,
     isValid: isValidDevice[CtrlType.WIRE],
     distance: wireDistance,
     snapPoints: (e) => [e.a, e.b],

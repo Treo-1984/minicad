@@ -12,7 +12,7 @@
 
 import './core/auth/loginScreen.js'; // écran de connexion (provisoire)
 import './domains/index.js'; // enregistre les domaines (onglets)
-import { gridSpacing, snapPoint } from './core/geometry/grid.js';
+import { gridSpacing, snapPoint, snapValue } from './core/geometry/grid.js';
 import { constrainOrtho, distance, nearestPoint } from './core/geometry/segment.js';
 import {
   downloadText,
@@ -22,7 +22,20 @@ import {
   writeToHandle,
 } from './core/io/fileAccess.js';
 import { displayName, parsePlan, PlanFileError, serializePlan, withPlanExtension } from './core/io/planFile.js';
-import { createDocument, elementFinder, setInfo, snapPoints } from './core/model/document.js';
+import { createDocument, elementFinder, getElement, setInfo, snapPoints } from './core/model/document.js';
+import { getElementType, hostIdOf } from './core/model/elementTypes.js';
+import { hitTest } from './core/model/hitTest.js';
+import {
+  clipCenter,
+  commonStatus,
+  copyElements,
+  moveElements,
+  parseClip,
+  pasteElements,
+  removeElements,
+  setStatus,
+} from './core/model/selection.js';
+import { STATUSES } from './core/model/status.js';
 import { canRedo, canUndo, commit, createHistory, redo, undo } from './core/model/history.js';
 import { loadDocument, loadSession, saveDocument, saveSession } from './core/model/storage.js';
 import { eraseTool } from './core/tools/eraseTool.js';
@@ -47,11 +60,43 @@ import { buildPlanNodes, createPlanRenderer, viewportTransform } from './core/vi
 import { SVG_NS } from './core/view/svg.js';
 import { centerOn, createViewport, pan, screenToWorld, worldToScreen, zoomAt } from './core/view/viewport.js';
 
+/**
+ * Outil Sélection : choisir des éléments, les déplacer, les copier. Son
+ * comportement (glisser, rectangle, double-clic) est géré plus bas, car il
+ * lui faut le DOM du plan ; il est actif après Échap.
+ */
+const selectionTool = {
+  id: 'select',
+  label: 'Sélection',
+  key: 'Escape', // Échap y revient (voir escape())
+  keyLabel: 'Échap',
+  hint:
+    'Clic : choisir (Maj : ajouter) · glisser : déplacer · glisser dans le vide : rectangle · double-clic : modifier · Suppr : effacer · Ctrl+C / X / V',
+  options: [
+    {
+      kind: 'choice',
+      id: 'status',
+      label: 'Statut',
+      choices: [
+        { value: '', label: '(différents)' },
+        ...Object.entries(STATUSES).map(([value, s]) => ({ value, label: s.label })),
+      ],
+      default: '',
+      // Seulement si la sélection contient un élément qui porte un statut.
+      shownWhen: (values) => values.statusable === true,
+    },
+  ],
+  click() {},
+};
+
+registerCommonTool(selectionTool);
 registerCommonTool(eraseTool);
 
 const ZOOM_SENSITIVITY = 0.0015;
 const SNAP_PX = 10; // rayon d'accrochage aux extrémités, en pixels
 const HIT_PX = 8; //   tolérance de sélection, en pixels
+const DRAG_PX = 4; //  déplacement minimal avant qu'un clic devienne un glisser
+const CLIPBOARD_KEY = 'minicad.clipboard';
 const NAV_HINT = 'Molette : zoom · Bouton du milieu ou Espace + glisser : déplacer';
 
 // --- Éléments du DOM -------------------------------------------------------
@@ -106,6 +151,13 @@ const state = {
   toolOptions: {},
   /** État de l'outil en cours d'utilisation (ex. premier point) ; vidé par Échap. */
   toolSession: {},
+
+  /** Ids des éléments sélectionnés (outil Sélection). */
+  selection: [],
+  /** Glisser en cours avec l'outil Sélection : déplacement ou rectangle. */
+  drag: null,
+  /** Plan affiché pendant un déplacement (enregistré au relâchement). */
+  dragDoc: null,
 };
 
 const currentDoc = () => state.history.present;
@@ -135,16 +187,18 @@ function resetToolSession() {
 const hasToolSession = () => Object.values(state.toolSession).some((v) => v != null);
 
 /**
- * Échap : termine d'abord l'action en cours ; si rien n'est en cours,
- * désélectionne l'outil, quel que soit l'onglet.
+ * Échap : annule d'abord le glisser ou l'action en cours ; puis vide la
+ * sélection ; sinon revient à l'outil Sélection, quel que soit l'onglet.
  */
 function escape() {
-  if (hasToolSession()) {
+  if (state.drag) {
+    cancelDrag();
+  } else if (hasToolSession()) {
     resetToolSession();
-  } else if (state.toolId !== null) {
-    state.toolId = null;
-    state.toolSession = {};
-    refreshRibbon();
+  } else if (state.toolId === selectionTool.id && state.selection.length > 0) {
+    setSelection([]);
+  } else if (state.toolId !== selectionTool.id) {
+    selectTool(selectionTool.id);
   }
 }
 
@@ -222,6 +276,7 @@ function persist() {
 function applyChange(nextDoc) {
   if (nextDoc === currentDoc()) return;
   state.history = commit(state.history, nextDoc);
+  pruneSelection();
   persist();
   requestRender();
 }
@@ -230,8 +285,243 @@ function setHistory(next) {
   if (next === state.history) return;
   state.history = next;
   state.toolSession = {};
+  cancelDrag();
+  pruneSelection();
   persist();
   requestRender();
+}
+
+// --- Sélection, déplacement, copier-coller -----------------------------------
+
+/** Change la sélection et met à jour l'option Statut du ruban. */
+function setSelection(ids) {
+  state.selection = ids;
+  const doc = currentDoc();
+  const options = optionsOf(selectionTool);
+  options.status = commonStatus(doc, ids);
+  options.statusable = ids.some((id) => getElementType(getElement(doc, id)?.type)?.statusable);
+  if (state.toolId === selectionTool.id) refreshRibbon();
+  requestRender();
+}
+
+/** Retire de la sélection les éléments qui n'existent plus (annuler, gomme…). */
+function pruneSelection() {
+  const doc = currentDoc();
+  const kept = state.selection.filter((id) => getElement(doc, id));
+  setSelection(kept);
+}
+
+function deleteSelection() {
+  if (state.selection.length === 0) return;
+  applyChange(removeElements(currentDoc(), state.selection));
+  setSelection([]);
+}
+
+function selectAll() {
+  if (state.toolId !== selectionTool.id) selectTool(selectionTool.id);
+  setSelection(currentDoc().elements.map((e) => e.id));
+}
+
+/** Copie la sélection ; elle est gardée dans le navigateur (survit au changement de plan). */
+function copySelection() {
+  const clip = copyElements(currentDoc(), state.selection);
+  if (!clip) return false;
+  try {
+    localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clip));
+  } catch {
+    // Stockage plein ou refusé : la copie ne survivra pas au rechargement.
+  }
+  memoryClip = clip;
+  return true;
+}
+let memoryClip = null;
+
+function readClip() {
+  try {
+    const text = localStorage.getItem(CLIPBOARD_KEY);
+    if (text) return parseClip(text);
+  } catch {
+    // Stockage illisible : on se rabat sur la copie en mémoire.
+  }
+  return memoryClip;
+}
+
+/**
+ * Colle la copie sous le curseur (son centre suit le curseur, sur la
+ * grille), ou décalée d'un pas de grille si le curseur est hors du dessin.
+ * Les éléments collés deviennent la sélection : on peut les glisser.
+ */
+function paste() {
+  const clip = readClip();
+  if (!clip) return;
+  const spacing = gridSpacing(state.viewport.scale, state.unitSystem);
+  const center = clipCenter(clip);
+  const input = pointerInput();
+  const delta =
+    center && input
+      ? snapPoint({ x: input.point.x - center.x, y: input.point.y - center.y }, spacing.minor)
+      : { x: spacing.major, y: spacing.major };
+  const result = pasteElements(currentDoc(), clip, delta);
+  if (result.ids.length === 0) return;
+  applyChange(result.doc);
+  if (state.toolId !== selectionTool.id) selectTool(selectionTool.id);
+  setSelection(result.ids);
+}
+
+/** Déplace la sélection d'un pas (flèches du clavier). */
+function nudge(dx, dy, big) {
+  if (state.selection.length === 0) return;
+  const spacing = gridSpacing(state.viewport.scale, state.unitSystem);
+  const step = big ? spacing.major : spacing.minor;
+  applyChange(moveElements(currentDoc(), state.selection, { x: dx * step, y: dy * step }));
+}
+
+/** Point d'accrochage d'un élément sélectionné près du curseur (prise du glisser). */
+function grabPoint(doc, ids, raw) {
+  const set = new Set(ids);
+  const points = doc.elements
+    .filter((e) => set.has(e.id))
+    .flatMap((e) => getElementType(e.type)?.snapPoints?.(e) ?? []);
+  return nearestPoint(points, raw, SNAP_PX / state.viewport.scale);
+}
+
+/** Points d'accrochage des éléments qui ne bougent pas pendant le glisser. */
+function fixedSnapPoints(doc, ids) {
+  const set = new Set(ids);
+  return doc.elements
+    .filter((e) => !set.has(e.id) && !set.has(hostIdOf(e)))
+    .flatMap((e) => getElementType(e.type)?.snapPoints?.(e) ?? []);
+}
+
+/**
+ * Déplacement voulu pendant un glisser. Saisi par une extrémité, l'élément
+ * s'accroche aux extrémités des autres puis à la grille ; saisi ailleurs, il
+ * se déplace d'un nombre entier de pas de grille. Maj : à l'horizontale ou à
+ * la verticale.
+ */
+function dragDelta(drag, input) {
+  const from = drag.grab ?? drag.grabRaw;
+  let target;
+  if (drag.grab) {
+    target =
+      nearestPoint(drag.targets, input.raw, SNAP_PX / state.viewport.scale) ??
+      snapPoint(input.raw, input.spacing.minor);
+  } else {
+    target = {
+      x: from.x + snapValue(input.raw.x - from.x, input.spacing.minor),
+      y: from.y + snapValue(input.raw.y - from.y, input.spacing.minor),
+    };
+  }
+  if (state.shiftDown) target = constrainOrtho(from, target);
+  return { x: target.x - from.x, y: target.y - from.y };
+}
+
+/** Début d'un clic ou d'un glisser avec l'outil Sélection. */
+function beginSelectGesture(event) {
+  const input = pointerInput();
+  if (!input) return;
+  const doc = currentDoc();
+  const id = hitTest(doc, input.raw, HIT_PX / state.viewport.scale);
+  const base = { pointerId: event.pointerId, startScreen: state.pointerScreen, moved: false };
+
+  if (id === null) {
+    state.drag = { ...base, kind: 'band', additive: event.shiftKey };
+  } else {
+    let ids = state.selection;
+    if (event.shiftKey && ids.includes(id)) {
+      setSelection(ids.filter((x) => x !== id)); // Maj+clic : retire de la sélection
+      return;
+    }
+    if (event.shiftKey) ids = [...ids, id];
+    else if (!ids.includes(id)) ids = [id];
+    setSelection(ids);
+    state.drag = {
+      ...base,
+      kind: 'move',
+      grabRaw: input.raw,
+      grab: grabPoint(doc, ids, input.raw),
+      targets: fixedSnapPoints(doc, ids),
+    };
+  }
+  svg.setPointerCapture(event.pointerId);
+}
+
+function updateDrag() {
+  const { drag } = state;
+  const input = pointerInput();
+  if (!drag || !input) return;
+  if (!drag.moved) {
+    const d = Math.hypot(
+      state.pointerScreen.x - drag.startScreen.x,
+      state.pointerScreen.y - drag.startScreen.y,
+    );
+    if (d < DRAG_PX) return;
+    drag.moved = true;
+  }
+  if (drag.kind === 'move') {
+    state.dragDoc = moveElements(currentDoc(), state.selection, dragDelta(drag, input));
+  }
+}
+
+function endDrag(event) {
+  const { drag } = state;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  if (drag.kind === 'move') {
+    const moved = state.dragDoc;
+    state.drag = null;
+    state.dragDoc = null;
+    if (moved) applyChange(moved);
+  } else {
+    state.drag = null;
+    if (drag.moved) {
+      const ids = idsInBand(drag.startScreen, state.pointerScreen ?? drag.startScreen);
+      setSelection(drag.additive ? [...new Set([...state.selection, ...ids])] : ids);
+    } else if (!drag.additive) {
+      setSelection([]); // clic dans le vide
+    }
+  }
+  requestRender();
+}
+
+function cancelDrag() {
+  if (!state.drag) return;
+  state.drag = null;
+  state.dragDoc = null;
+  requestRender();
+}
+
+/** Rectangle écran (relatif au SVG) d'un nœud du plan. */
+function nodeRect(node) {
+  const bounds = svg.getBoundingClientRect();
+  const r = node.getBoundingClientRect();
+  return { x0: r.left - bounds.left, y0: r.top - bounds.top, x1: r.right - bounds.left, y1: r.bottom - bounds.top };
+}
+
+/**
+ * Éléments pris par un rectangle tiré de a à b (écran). De gauche à droite
+ * (fenêtre) : ceux qui y sont entièrement ; de droite à gauche (capture) :
+ * ceux qu'il touche.
+ */
+function idsInBand(a, b) {
+  const crossing = b.x < a.x;
+  const band = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+  const ids = [];
+  for (const node of contentLayer.querySelectorAll(':scope > [data-id]')) {
+    const r = nodeRect(node);
+    const inside = r.x0 >= band.x0 && r.x1 <= band.x1 && r.y0 >= band.y0 && r.y1 <= band.y1;
+    const touches = r.x0 <= band.x1 && r.x1 >= band.x0 && r.y0 <= band.y1 && r.y1 >= band.y0;
+    if (crossing ? touches : inside) ids.push(Number(node.dataset.id));
+  }
+  return ids;
+}
+
+/** Double-clic : modifie l'élément visé, si son type le permet (texte, notes…). */
+function editAt() {
+  const ctx = toolContext();
+  if (!ctx) return;
+  const id = hitTest(ctx.doc, ctx.input.raw, ctx.tolerance);
+  const element = id === null ? null : getElement(ctx.doc, id);
+  getElementType(element?.type)?.edit?.(ctx, element);
 }
 
 // --- Onglets, outils et options ----------------------------------------------
@@ -268,6 +558,9 @@ function refreshRibbon() {
 function selectTool(toolId) {
   state.toolId = toolId;
   state.toolSession = {};
+  cancelDrag();
+  // Une sélection invisible ne doit pas pouvoir être effacée par Suppr.
+  if (toolId !== selectionTool.id) state.selection = [];
   state.domainId = domainOfTool(toolId) ?? state.domainId;
   refreshRibbon();
 }
@@ -280,7 +573,14 @@ function selectDomain(domainId) {
 }
 
 function setOption(optionId, value) {
-  optionsOf(currentTool())[optionId] = value;
+  const tool = currentTool();
+  if (tool === selectionTool && optionId === 'status') {
+    // Le statut choisi s'applique aux éléments sélectionnés.
+    applyChange(setStatus(currentDoc(), state.selection, value));
+    setSelection(state.selection);
+    return;
+  }
+  optionsOf(tool)[optionId] = value;
   refreshRibbon();
 }
 
@@ -299,6 +599,8 @@ function loadPlan(doc, fileName, fileHandle) {
   state.fileName = fileName;
   state.fileHandle = fileHandle;
   state.toolSession = {};
+  cancelDrag();
+  setSelection([]);
   state.viewport = centerOn(state.viewport, planCenter(doc), state.size.width, state.size.height);
   persist();
   requestRender();
@@ -477,7 +779,8 @@ createDropdownMenu(
 
 // --- Rendu -----------------------------------------------------------------
 const renderGrid = createGridRenderer(document.getElementById('layer-grid'));
-const plan = createPlanRenderer(document.getElementById('layer-content'));
+const contentLayer = document.getElementById('layer-content');
+const plan = createPlanRenderer(contentLayer);
 let renderedDoc = null;
 
 const snapMarker = document.createElementNS(SVG_NS, 'path');
@@ -485,7 +788,54 @@ snapMarker.setAttribute('class', 'snap-marker');
 const measureLabel = document.createElementNS(SVG_NS, 'text');
 measureLabel.setAttribute('class', 'measure');
 measureLabel.setAttribute('text-anchor', 'middle');
-overlayLayer.append(snapMarker, measureLabel);
+const selectionLayer = document.createElementNS(SVG_NS, 'g');
+overlayLayer.append(selectionLayer, snapMarker, measureLabel);
+
+function screenRect(className, r, pad = 0) {
+  const rect = document.createElementNS(SVG_NS, 'rect');
+  rect.setAttribute('class', className);
+  rect.setAttribute('x', r.x0 - pad);
+  rect.setAttribute('y', r.y0 - pad);
+  rect.setAttribute('width', Math.max(0, r.x1 - r.x0) + 2 * pad);
+  rect.setAttribute('height', Math.max(0, r.y1 - r.y0) + 2 * pad);
+  return rect;
+}
+
+let selectedNodes = [];
+
+/**
+ * Sélection à l'écran : les éléments choisis passent en bleu, entourés d'un
+ * cadre ; plus le rectangle de sélection en cours.
+ */
+function drawSelection() {
+  selectedNodes.forEach((node) => node.classList.remove('is-selected'));
+  selectedNodes = [];
+  const nodes = [];
+  for (const id of state.selection) {
+    const node = contentLayer.querySelector(`:scope > [data-id="${id}"]`);
+    if (!node) continue;
+    node.classList.add('is-selected');
+    selectedNodes.push(node);
+    // Un mur est un trait épais : son cadre doit englober l'épaisseur.
+    const thick = node.getAttribute('vector-effect') === 'none';
+    const half = thick ? (Number(node.getAttribute('stroke-width')) * state.viewport.scale) / 2 : 0;
+    nodes.push(screenRect('selection-box', nodeRect(node), 4 + half));
+  }
+  const { drag } = state;
+  if (drag?.kind === 'band' && drag.moved && state.pointerScreen) {
+    const a = drag.startScreen;
+    const b = state.pointerScreen;
+    const band = screenRect('selection-band', {
+      x0: Math.min(a.x, b.x),
+      y0: Math.min(a.y, b.y),
+      x1: Math.max(a.x, b.x),
+      y1: Math.max(a.y, b.y),
+    });
+    band.classList.toggle('is-crossing', b.x < a.x);
+    nodes.push(band);
+  }
+  selectionLayer.replaceChildren(...nodes);
+}
 
 let renderScheduled = false;
 
@@ -549,20 +899,25 @@ function render() {
   renderGrid(viewport, spacing, size.width, size.height);
   plan.setViewport(viewport);
   textEditor.setViewport(viewport);
-  if (doc !== renderedDoc) {
-    plan.render(doc);
+  const shown = state.dragDoc ?? doc; // pendant un déplacement : le plan déplacé
+  if (shown !== renderedDoc) {
+    plan.render(shown);
     titleBlock.update(doc.info);
-    renderedDoc = doc;
+    renderedDoc = shown;
   }
 
   const ctx = toolContext();
-  drawSnapMarker(tool, ctx?.input);
+  drawSnapMarker(tool, state.drag ? null : ctx?.input);
   drawPreview(tool, ctx);
   plan.highlight(ctx ? (tool.highlight?.(ctx) ?? null) : null);
+  drawSelection();
+  const overItem =
+    tool === selectionTool && ctx !== null && !state.drag && hitTest(doc, ctx.input.raw, ctx.tolerance) !== null;
+  svg.classList.toggle('is-over-item', overItem);
 
-  const shown = ctx ? (tool.snaps ? ctx.input.point : ctx.input.raw) : null;
-  statusX.value = shown ? formatLength(shown.x, unitSystem) : '—';
-  statusY.value = shown ? formatLength(shown.y, unitSystem) : '—';
+  const cursor = ctx ? (tool.snaps ? ctx.input.point : ctx.input.raw) : null;
+  statusX.value = cursor ? formatLength(cursor.x, unitSystem) : '—';
+  statusY.value = cursor ? formatLength(cursor.y, unitSystem) : '—';
   statusGrid.value = formatLength(spacing.minor, unitSystem);
   statusHint.textContent = `${tool.hint} · ${NAV_HINT}`;
 
@@ -619,7 +974,11 @@ svg.addEventListener('pointerdown', (event) => {
   }
 
   if (event.button === 2) {
-    resetToolSession();
+    if (state.drag) cancelDrag();
+    else resetToolSession();
+  } else if (event.button === 0 && currentTool() === selectionTool) {
+    beginSelectGesture(event);
+    requestRender();
   } else if (event.button === 0) {
     const ctx = toolContext();
     if (ctx) currentTool().click(ctx);
@@ -634,6 +993,12 @@ svg.addEventListener('mousedown', (event) => {
 
 svg.addEventListener('contextmenu', (event) => event.preventDefault());
 
+svg.addEventListener('dblclick', (event) => {
+  if (currentTool() !== selectionTool || textEditor.isOpen()) return;
+  event.preventDefault();
+  editAt();
+});
+
 svg.addEventListener('pointermove', (event) => {
   state.pointerScreen = localPoint(event);
   state.shiftDown = event.shiftKey;
@@ -644,6 +1009,7 @@ svg.addEventListener('pointermove', (event) => {
     panning.lastX = event.clientX;
     panning.lastY = event.clientY;
   }
+  updateDrag();
   requestRender();
 });
 
@@ -652,11 +1018,17 @@ function endPan(event) {
   state.panning = null;
   svg.classList.remove('is-panning');
 }
-svg.addEventListener('pointerup', endPan);
-svg.addEventListener('pointercancel', endPan);
+svg.addEventListener('pointerup', (event) => {
+  endPan(event);
+  endDrag(event);
+});
+svg.addEventListener('pointercancel', (event) => {
+  endPan(event);
+  cancelDrag();
+});
 
 svg.addEventListener('pointerleave', () => {
-  if (state.panning) return; // la capture garde le curseur pendant un pan
+  if (state.panning || state.drag) return; // la capture garde le curseur
   state.pointerScreen = null;
   requestRender();
 });
@@ -675,6 +1047,9 @@ function optionForKey(code) {
     ) ?? null
   );
 }
+
+/** Flèches du clavier : déplacement de la sélection (x, y). */
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 window.addEventListener('keydown', (event) => {
   if (isTypingTarget(event.target)) return;
@@ -702,6 +1077,19 @@ window.addEventListener('keydown', (event) => {
     } else if (key === 'p') {
       event.preventDefault(); // sinon le navigateur imprime l'écran tel quel
       openPrintDialog();
+    } else if (key === 'c') {
+      if (copySelection()) event.preventDefault();
+    } else if (key === 'x') {
+      if (copySelection()) {
+        event.preventDefault();
+        deleteSelection();
+      }
+    } else if (key === 'v') {
+      event.preventDefault();
+      paste();
+    } else if (key === 'a') {
+      event.preventDefault();
+      selectAll();
     }
     return;
   }
@@ -712,6 +1100,12 @@ window.addEventListener('keydown', (event) => {
     state.spaceDown = true;
   } else if (event.key === 'Escape') {
     escape();
+  } else if ((event.key === 'Delete' || event.key === 'Backspace') && state.selection.length > 0) {
+    event.preventDefault();
+    deleteSelection();
+  } else if (ARROWS[event.key] && state.selection.length > 0) {
+    event.preventDefault(); // évite le défilement de la page
+    nudge(...ARROWS[event.key], event.shiftKey);
   } else if (optionForKey(event.code)) {
     const option = optionForKey(event.code);
     setOption(option.id, nextValue(option, optionsOf(currentTool())[option.id]));

@@ -9,10 +9,11 @@
  * permet d'en modifier le texte ; l'effacer en entier supprime l'annotation.
  */
 
-import { removeElement, updateElement } from '../../core/model/document.js';
+import { getElement, removeElement, updateElement } from '../../core/model/document.js';
 import { MM_PER_INCH } from '../../core/units/units.js';
 import {
   addLeader,
+  addNoteRef,
   addNotes,
   addText,
   ALIGNS,
@@ -20,7 +21,9 @@ import {
   AnnotType,
   cleanText,
   DEFAULT_NOTES_TITLE,
+  isNoteNumber,
   leaderLayout,
+  noteNumberAt,
   notesLayout,
   ROTATIONS,
   TITLE_MAX,
@@ -36,10 +39,26 @@ const EDIT_HINT = 'cliquer sur une annotation pour la modifier';
 
 const SIZE_OPTION = { kind: 'length', id: 'size', label: 'Hauteur', values: TEXT_SIZES, default: DEFAULT_SIZE };
 
+const NOTES_PLACEHOLDER = 'Une note par ligne · Entrée : note suivante · Ctrl+Entrée : valider';
+
 /**
  * Ouvre l'éditeur sur le texte d'une annotation existante. Un texte vidé
- * supprime l'annotation.
+ * supprime l'annotation. Sert aussi au double-clic de l'outil Sélection.
  */
+export function editAnnotation(ctx, element) {
+  editExisting(ctx, element);
+}
+
+/** Change le numéro d'un repère de note (double-clic, outil Sélection). */
+export function editNoteRef(ctx, element) {
+  const answer = ctx.ask?.('Numéro de la note', String(element.number));
+  if (answer == null) return;
+  const number = Number(String(answer).trim());
+  if (isNoteNumber(number) && number !== element.number) {
+    ctx.commit(updateElement(ctx.doc, element.id, { number }));
+  }
+}
+
 function editExisting(ctx, element) {
   const request = { value: element.text, size: element.size };
   if (element.type === AnnotType.TEXT) {
@@ -52,7 +71,8 @@ function editExisting(ctx, element) {
     Object.assign(request, {
       at: { x: element.at.x + padding, y: element.at.y + padding * 0.6 + titleHeight },
       align: 'start',
-      placeholder: 'Une note par ligne',
+      placeholder: NOTES_PLACEHOLDER,
+      list: true,
     });
   }
   ctx.editText?.(request, (text, doc) => {
@@ -191,7 +211,7 @@ const notesTool = {
   label: 'Notes',
   key: 'KeyQ',
   keyLabel: 'Q',
-  hint: `Cliquer le coin du bloc · une note par ligne (Maj+Entrée) · Entrée : valider · ${EDIT_HINT}`,
+  hint: 'Cliquer le coin du bloc · Entrée : note suivante · Ctrl+Entrée ou clic ailleurs : valider · cliquer sur un bloc pour modifier ses notes ou en ajouter',
   snaps: true,
   options: [
     SIZE_OPTION,
@@ -218,7 +238,8 @@ const notesTool = {
         size: options.size,
         align: 'start',
         value: '',
-        placeholder: 'Une note par ligne',
+        placeholder: NOTES_PLACEHOLDER,
+        list: true,
         preview: [{ type: AnnotType.NOTES, ...fields, text: ' ' }],
       },
       (text, doc) => (text === null ? null : addNotes(doc, { ...fields, text })),
@@ -235,5 +256,55 @@ const notesTool = {
   },
 };
 
+/** Bloc de notes sous le point p (ou null). */
+function notesBlockAt(doc, p, tolerance) {
+  const e = annotationAt(doc, p, tolerance);
+  return e?.type === AnnotType.NOTES ? e : null;
+}
+
+/**
+ * Repère de note : un clic sur une note d'un bloc la choisit, puis chaque
+ * clic sur le plan pose un hexagone portant son numéro, autant de fois que
+ * voulu. Un clic sur une autre note change de numéro.
+ *
+ * Session : ref = { notesId, number } (note choisie).
+ */
+const noteRefTool = {
+  id: 'note-ref',
+  label: 'Repère de note',
+  key: 'KeyH',
+  keyLabel: 'H',
+  hint: 'Cliquer une note dans un bloc de notes, puis cliquer chaque endroit où poser son numéro · Échap : terminer',
+  snaps: true,
+  options: [SIZE_OPTION],
+
+  highlight: ({ doc, input, tolerance }) => notesBlockAt(doc, input.raw, tolerance)?.id ?? null,
+
+  click({ doc, input, options, tolerance, session, commit }) {
+    const block = notesBlockAt(doc, input.raw, tolerance);
+    if (block) {
+      const number = noteNumberAt(block, input.raw);
+      session.ref = number === null ? null : { notesId: block.id, number };
+      return;
+    }
+    const ref = session.ref;
+    if (!ref) return;
+    if (getElement(doc, ref.notesId)?.type !== AnnotType.NOTES) {
+      session.ref = null; // le bloc a été supprimé
+      return;
+    }
+    commit(addNoteRef(doc, { at: input.point, ...ref, size: options.size }));
+  },
+
+  preview({ doc, input, options, tolerance, session }) {
+    if (notesBlockAt(doc, input.raw, tolerance)) return null;
+    const ref = session.ref;
+    if (!ref) return null;
+    return {
+      elements: [{ type: AnnotType.NOTE_REF, at: input.point, ...ref, size: options.size }],
+    };
+  },
+};
+
 /** @type {import('../../core/tools/registry.js').Tool[]} */
-export const annotationTools = [textTool, leaderTool, notesTool];
+export const annotationTools = [textTool, leaderTool, notesTool, noteRefTool];

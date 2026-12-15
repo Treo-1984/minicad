@@ -9,6 +9,7 @@
 
 import { samePoint } from '../../core/geometry/segment.js';
 import { getElement, addElement, updateElement } from '../../core/model/document.js';
+import { STATUS_OPTION } from '../../core/model/status.js';
 import { MM_PER_FOOT, MM_PER_INCH } from '../../core/units/units.js';
 import {
   addDiffuser,
@@ -29,7 +30,6 @@ import {
   nextUnitName,
   ROTATIONS,
   sameSpec,
-  STATUSES,
   UNIT_NAME_MAX,
   unitAt,
   VentType,
@@ -47,13 +47,6 @@ export const ROUND_DIAMETERS = [4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24
 export const UNIT_LENGTHS = [3, 4, 5, 6, 8, 10, 12, 14, 16, 20].map(feet);
 export const UNIT_DEPTHS = [2, 3, 4, 5, 6, 8].map(feet);
 
-const STATUS_OPTION = {
-  kind: 'choice',
-  id: 'status',
-  label: 'Statut',
-  choices: Object.entries(STATUSES).map(([value, s]) => ({ value, label: s.label })),
-  default: 'new',
-};
 
 const ROTATION_OPTION = {
   kind: 'cycle',
@@ -351,6 +344,16 @@ export const ventilationTools = [
       STATUS_OPTION,
     ],
     spec: (o) => ({ shape: 'round', width: o.width, status: o.status }),
+  }),
+
+  // Trait simple : tracé schématique, sans dimension.
+  ductTool({
+    id: 'duct-line',
+    label: 'Gaine trait',
+    key: 'KeyW',
+    keyLabel: 'W',
+    options: [STATUS_OPTION],
+    spec: (o) => ({ shape: 'line', status: o.status }),
   }),
 
   unitTool,

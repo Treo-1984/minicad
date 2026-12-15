@@ -33,17 +33,28 @@
  *   text: string,           // une note par ligne, numérotées au dessin
  *   size: number,
  * }} NotesBlock
+ * @typedef {{
+ *   id: number, type: 'note-ref',
+ *   at: Point,              // centre de l'hexagone
+ *   notesId: number,        // bloc de notes auquel il renvoie
+ *   number: number,         // numéro de la note (1, 2…)
+ *   size: number,           // hauteur du chiffre
+ * }} NoteRef  repère de note : le numéro d'une note, posé sur le plan
  */
 
 import { projectOnSegment } from '../../core/geometry/segment.js';
 import { addElement } from '../../core/model/document.js';
-import { isPoint, isPositive } from '../../core/model/validate.js';
+import { isId, isPoint, isPositive } from '../../core/model/validate.js';
 
 export const AnnotType = Object.freeze({
   TEXT: 'text',
   LEADER: 'leader',
   NOTES: 'notes',
+  NOTE_REF: 'note-ref',
 });
+
+/** Plus grand numéro de note accepté sur un repère. */
+export const NOTE_NUMBER_MAX = 999;
 
 export const ALIGNS = {
   start: { label: 'Gauche' },
@@ -146,6 +157,18 @@ export function addNotes(doc, { at, title, text, size }) {
   });
 }
 
+/**
+ * Ajoute un repère de note (hexagone portant le numéro d'une note). Le bloc
+ * de notes doit exister.
+ */
+export function addNoteRef(doc, { at, notesId, number, size }) {
+  const notes = doc.elements.find((e) => e.id === notesId);
+  if (notes?.type !== AnnotType.NOTES || !isNoteNumber(number) || !(size > 0)) return doc;
+  return addElement(doc, { type: AnnotType.NOTE_REF, at: { ...at }, notesId, number, size });
+}
+
+export const isNoteNumber = (v) => Number.isInteger(v) && v >= 1 && v <= NOTE_NUMBER_MAX;
+
 // --- Validation (fichiers relus) ----------------------------------------------
 
 export const isValidAnnotation = {
@@ -163,6 +186,8 @@ export const isValidAnnotation = {
     isPositive(e.size) &&
     typeof e.title === 'string' &&
     e.title.length <= TITLE_MAX,
+  [AnnotType.NOTE_REF]: (e) =>
+    isPoint(e.at) && isId(e.notesId) && isNoteNumber(e.number) && isPositive(e.size),
 };
 
 // --- Géométrie ------------------------------------------------------------------
@@ -256,6 +281,49 @@ export function notesDistance(e, p) {
   const { width, height } = notesLayout(e);
   return boxDistance(p, { x0: e.at.x, y0: e.at.y, x1: e.at.x + width, y1: e.at.y + height });
 }
+
+/** Nombre de notes (lignes non vides) d'un bloc. */
+export const noteCount = (e) => textLines(e.text).filter((l) => l.trim() !== '').length;
+
+/**
+ * Numéro de la note sous le point p dans un bloc de notes : celle de la
+ * ligne visée, ou la note la plus proche si p tombe sur le titre, une
+ * ligne vide ou la marge. null si le bloc n'a aucune note.
+ */
+export function noteNumberAt(e, p) {
+  const { padding, titleHeight } = notesLayout(e);
+  const lines = textLines(e.text);
+  const top = e.at.y + padding * 0.6 + titleHeight;
+  const row = Math.floor((p.y - top) / (e.size * LINE_HEIGHT));
+  const index = Math.min(lines.length - 1, Math.max(0, row));
+
+  // Numéro de chaque ligne (null pour une ligne vide).
+  let n = 0;
+  const numbers = lines.map((l) => (l.trim() === '' ? null : (n += 1)));
+  if (n === 0) return null;
+  for (let k = 0; k < lines.length; k += 1) {
+    const below = numbers[index + k];
+    if (below != null) return below;
+    const above = numbers[index - k];
+    if (above != null) return above;
+  }
+  return null;
+}
+
+/** Rayon (centre au sommet) de l'hexagone d'un repère de note. */
+export const noteRefRadius = (e) => e.size * (String(e.number).length > 1 ? 1.15 : 0.95);
+
+/** Sommets de l'hexagone d'un repère (pointes à gauche et à droite). */
+export function noteRefHexagon(e) {
+  const r = noteRefRadius(e);
+  return Array.from({ length: 6 }, (_, i) => {
+    const a = (i * Math.PI) / 3;
+    return { x: e.at.x + r * Math.cos(a), y: e.at.y + r * Math.sin(a) };
+  });
+}
+
+export const noteRefDistance = (e, p) =>
+  Math.max(0, Math.hypot(p.x - e.at.x, p.y - e.at.y) - noteRefRadius(e));
 
 const DISTANCES = {
   [AnnotType.TEXT]: textDistance,

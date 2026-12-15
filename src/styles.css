@@ -337,6 +337,119 @@ button:hover {
   fill: #fde8e8;
 }
 
+/*
+ * Statut (nouveau, existant, démantelé) de l'architecture et du contrôle,
+ * même code que la ventilation : existant en gris mince, démantelé en
+ * tirets. Un élément sans statut (ancien plan) est nouveau.
+ */
+.wall.status--existing {
+  stroke: #b3bac4;
+}
+
+polygon.wall.status--demolished {
+  fill: none;
+  stroke: var(--wall);
+  stroke-width: 1.25;
+  stroke-dasharray: 8 5;
+}
+
+.plan-line.status--existing,
+.status--existing .door__leaf,
+.status--existing .door__swing,
+.status--existing .window__frame,
+.status--existing .window__glass {
+  stroke: #8a94a3;
+  stroke-width: 1;
+}
+
+.plan-line.status--demolished,
+.status--demolished .door__leaf,
+.status--demolished .window__frame,
+.status--demolished .window__glass {
+  stroke: #5b6573;
+  stroke-dasharray: 8 5;
+}
+
+.ctrl.status--existing,
+.ctrl-wire.status--existing {
+  --ctrl: #8a94a3;
+  --wire: #8a94a3;
+}
+
+.ctrl.status--demolished,
+.ctrl-wire.status--demolished {
+  --ctrl: #5b6573;
+  --wire: #5b6573;
+}
+
+.ctrl.status--demolished .ctrl__body,
+.ctrl.status--demolished .ctrl__frame,
+.ctrl.status--demolished .ctrl__blade,
+.ctrl.status--demolished .ctrl__coil,
+.ctrl-wire.status--demolished .ctrl-wire__line {
+  stroke-dasharray: 8 5;
+}
+
+.is-hovered polygon.wall.status--demolished {
+  stroke: var(--danger);
+}
+
+/* Sélection : les éléments choisis passent en bleu (comme le survol, en rouge). */
+.is-selected.wall,
+.is-selected.plan-line,
+.is-selected line,
+.is-selected path,
+.is-selected .ctrl__body {
+  stroke: var(--accent);
+}
+
+.is-selected.vent,
+.is-selected .vent {
+  --vent: var(--accent);
+}
+
+.is-selected.ctrl {
+  --ctrl: var(--accent);
+}
+
+.is-selected .annot__text,
+.is-selected .annot__arrow,
+.is-selected .vent-legend__title {
+  fill: var(--accent);
+}
+
+.is-selected .annot__frame,
+.is-selected .vent-legend__frame {
+  stroke: var(--accent);
+}
+
+/* Sélection : cadre pointillé autour de chaque élément choisi. */
+.selection-box {
+  fill: rgb(29 111 216 / 0.06);
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
+
+/* Rectangle de sélection : de gauche à droite (fenêtre) ou l'inverse (capture). */
+.selection-band {
+  fill: rgb(29 111 216 / 0.08);
+  stroke: var(--accent);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.selection-band.is-crossing {
+  fill: rgb(15 123 108 / 0.08);
+  stroke: var(--ctrl);
+  stroke-dasharray: 6 4;
+}
+
+.drawing__canvas.is-over-item {
+  cursor: move;
+}
+
 /* Contrôle */
 .ctrl__body {
   fill: #fff;
@@ -461,6 +574,12 @@ button:hover {
 
 .vent .vent__body {
   fill: #fff;
+}
+
+/* Gaine en trait simple : un seul trait, un peu plus épais que les parois. */
+.vent-duct--line .vent__wall {
+  stroke-width: calc(var(--vent-width) + 1);
+  stroke-linejoin: round;
 }
 
 .vent .vent__vane,

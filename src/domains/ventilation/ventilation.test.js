@@ -330,3 +330,26 @@ describe('fichier', () => {
     expect(parsePlan(JSON.stringify(broken)).skipped).toBe(1);
   });
 });
+
+describe('gaine en trait simple', () => {
+  it('se trace point à point en une seule gaine, sans largeur ni dimension', () => {
+    const d = driver('duct-line');
+    d.click(p(0, 0));
+    d.click(p(3000, 0));
+    d.click(p(3000, 2000));
+    const ducts = d.state.doc.elements.filter((e) => e.type === VentType.DUCT);
+    expect(ducts).toHaveLength(1);
+    expect(ducts[0]).toMatchObject({ shape: 'line', status: 'new', points: [p(0, 0), p(3000, 0), p(3000, 2000)] });
+    expect(ducts[0].width).toBeUndefined();
+
+    const outline = ductOutline(ducts[0]);
+    expect(outline.walls).toEqual(['M0 0L3000 0L3000 2000']);
+    expect(outline.label).toBeNull();
+  });
+
+  it('se sélectionne sur son trait et se relit d’un fichier', () => {
+    const doc = addDuct(createDocument(), [p(0, 0), p(2000, 0)], { shape: 'line', status: 'existing' });
+    expect(hitTest(doc, p(1000, 15), 20)).toBe(1);
+    expect(parsePlan(serializePlan(doc)).doc.elements).toEqual(doc.elements);
+  });
+});

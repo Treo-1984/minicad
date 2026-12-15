@@ -44,11 +44,15 @@ function text(className, content, x, y, size, angle = 0) {
 
 /** Gaine : deux parois, aubes des coudes, et sa taille inscrite au milieu. */
 export function renderDuct(e) {
-  const g = svgElement('g', { class: `vent vent-duct ${statusClass(e.status)}` });
+  const single = e.shape === 'line';
+  const g = svgElement('g', {
+    class: `vent vent-duct ${single ? 'vent-duct--line ' : ''}${statusClass(e.status)}`,
+  });
   const outline = ductOutline(e);
   for (const d of outline.walls) {
     g.append(svgElement('path', { class: 'vent__wall', d, ...NON_SCALING }));
   }
+  if (!outline.label) return g; // trait simple : pas de dimension inscrite
   for (const d of outline.vanes) {
     g.append(svgElement('path', { class: 'vent__vane', d, ...NON_SCALING }));
   }
