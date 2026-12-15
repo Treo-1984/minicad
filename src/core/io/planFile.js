@@ -1,7 +1,11 @@
 /**
  * Format des fichiers de plan (.minicad) : du JSON lisible.
  *
- *   { "format": "minicad-plan", "version": 1, "nextId": 7, "elements": [...] }
+ *   { "format": "minicad-plan", "version": 1, "nextId": 7,
+ *     "info": { "project": "…", "address": "…" }, "elements": [...] }
+ *
+ * info (le cartouche) est facultatif : un plan plus ancien se lit avec un
+ * cartouche vide.
  *
  * Fonctions pures : la lecture et l'écriture sur le disque sont dans
  * fileAccess.js.
@@ -28,6 +32,7 @@ export function serializePlan(doc) {
     format: PLAN_FILE_FORMAT,
     version: doc.version,
     nextId: doc.nextId,
+    info: doc.info,
     elements: doc.elements,
   };
   return `${JSON.stringify(data, null, 2)}\n`;

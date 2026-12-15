@@ -507,32 +507,60 @@ button:hover {
   stroke: var(--danger);
 }
 
-/* Cartouche */
-.title-block__frame {
-  fill: #fff;
-  stroke: var(--text);
-  stroke-width: 2;
+/* Cartouche : toujours visible dans le coin inférieur droit du plan. */
+.title-block {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  width: min(26rem, calc(100% - 24px));
+  background: #fff;
+  border: 2px solid var(--text);
+  box-shadow: 0 2px 8px rgb(31 41 51 / 10%);
 }
 
-.title-block__rule {
-  stroke: var(--text);
-  stroke-width: 1;
+.title-block__row {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr;
+  align-items: center;
+}
+
+.title-block__row + .title-block__row {
+  border-top: 1px solid var(--text);
 }
 
 .title-block__label {
-  fill: var(--muted);
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 0.6rem;
+  border-right: 1px solid var(--text);
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
 .title-block__value {
-  fill: var(--text);
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
 }
 
 .title-block__value--project {
   font-weight: 700;
+  font-size: 1.05rem;
 }
 
-.is-hovered .title-block__frame {
-  stroke: var(--danger);
+.title-block__value:hover {
+  background: #f3f6fb;
+}
+
+.title-block__value:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: #fff;
 }
 
 .field__text {

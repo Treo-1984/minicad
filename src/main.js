@@ -22,7 +22,7 @@ import {
   writeToHandle,
 } from './core/io/fileAccess.js';
 import { displayName, parsePlan, PlanFileError, serializePlan, withPlanExtension } from './core/io/planFile.js';
-import { createDocument, elementFinder, snapPoints } from './core/model/document.js';
+import { createDocument, elementFinder, setInfo, snapPoints } from './core/model/document.js';
 import { canRedo, canUndo, commit, createHistory, redo, undo } from './core/model/history.js';
 import { loadDocument, loadSession, saveDocument, saveSession } from './core/model/storage.js';
 import { eraseTool } from './core/tools/eraseTool.js';
@@ -37,6 +37,7 @@ import {
 } from './core/tools/registry.js';
 import { createDropdownMenu } from './core/ui/menu.js';
 import { createRibbon, nextValue } from './core/ui/ribbon.js';
+import { createTitleBlock } from './core/ui/titleBlock.js';
 import { formatLength, UnitSystem } from './core/units/units.js';
 import { createGridRenderer } from './core/view/gridRenderer.js';
 import { buildPlanNodes, createPlanRenderer, viewportTransform } from './core/view/planRenderer.js';
@@ -260,6 +261,12 @@ function setOption(optionId, value) {
   refreshRibbon();
 }
 
+// --- Cartouche (nom du projet, adresse) --------------------------------------
+
+const titleBlock = createTitleBlock(document.getElementById('title-block'), (fields) =>
+  applyChange(setInfo(currentDoc(), fields)),
+);
+
 // --- Fichiers : nouveau, ouvrir, enregistrer -------------------------------
 
 /** Remplace le plan courant ; l'historique d'annulation repart à zéro. */
@@ -450,6 +457,7 @@ function render() {
   plan.setViewport(viewport);
   if (doc !== renderedDoc) {
     plan.render(doc);
+    titleBlock.update(doc.info);
     renderedDoc = doc;
   }
 

@@ -8,17 +8,45 @@
  * Toutes les longueurs sont en millimètres. Les types d'éléments sont
  * définis par les domaines (voir elementTypes.js).
  *
+ * Le plan porte aussi les renseignements de son cartouche (nom du projet,
+ * adresse).
+ *
  * @typedef {{ id: number, type: string } & Record<string, unknown>} Element
- * @typedef {{ version: 1, nextId: number, elements: Element[] }} PlanDocument
+ * @typedef {{ project: string, address: string }} PlanInfo
+ * @typedef {{ version: 1, nextId: number, info: PlanInfo, elements: Element[] }} PlanDocument
  */
 
 import { getElementType, hostIdOf } from './elementTypes.js';
 
 export const DOCUMENT_VERSION = 1;
 
+/** Longueur maximale d'un renseignement du cartouche. */
+export const INFO_MAX = 120;
+
+export const emptyInfo = () => ({ project: '', address: '' });
+
+/** Texte de cartouche nettoyé (espaces en trop, longueur maximale). */
+export const cleanInfoText = (v) => (typeof v === 'string' ? v.trim().slice(0, INFO_MAX) : '');
+
 /** @returns {PlanDocument} */
 export function createDocument() {
-  return { version: DOCUMENT_VERSION, nextId: 1, elements: [] };
+  return { version: DOCUMENT_VERSION, nextId: 1, info: emptyInfo(), elements: [] };
+}
+
+/**
+ * Modifie les renseignements du cartouche. Retourne le même document si
+ * rien ne change (pas d'étape d'annulation inutile).
+ * @param {PlanDocument} doc
+ * @param {Partial<PlanInfo>} fields
+ */
+export function setInfo(doc, fields) {
+  const current = doc.info ?? emptyInfo();
+  const next = { ...current };
+  for (const key of Object.keys(emptyInfo())) {
+    if (key in fields) next[key] = cleanInfoText(fields[key]);
+  }
+  const changed = Object.keys(next).some((k) => next[k] !== current[k]);
+  return changed ? { ...doc, info: next } : doc;
 }
 
 /**

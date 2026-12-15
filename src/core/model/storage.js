@@ -6,7 +6,7 @@
  * sont ignorés.
  */
 
-import { createDocument, DOCUMENT_VERSION } from './document.js';
+import { cleanInfoText, createDocument, DOCUMENT_VERSION } from './document.js';
 import { getElementType } from './elementTypes.js';
 import { isId } from './validate.js';
 
@@ -59,7 +59,12 @@ export function parseDocument(data) {
   const maxId = elements.reduce((max, e) => Math.max(max, e.id), 0);
   const nextId = Math.max(isId(data.nextId) ? data.nextId : 1, maxId + 1);
 
-  return { version: DOCUMENT_VERSION, nextId, elements };
+  const info = {
+    project: cleanInfoText(data.info?.project),
+    address: cleanInfoText(data.info?.address),
+  };
+
+  return { version: DOCUMENT_VERSION, nextId, info, elements };
 }
 
 /** @param {Storage} storage */
