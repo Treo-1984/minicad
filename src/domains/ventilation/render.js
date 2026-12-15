@@ -7,10 +7,23 @@
  */
 
 import { NON_SCALING, svgElement, svgLine } from '../../core/view/svg.js';
-import { ductOutline, LEGEND, legendSize, STATUSES, unitHalf } from './model.js';
+import {
+  diffuserHalf,
+  diffuserLabel,
+  diffuserMarks,
+  ductOutline,
+  LEGEND,
+  legendRows,
+  legendSize,
+  STATUSES,
+  unitHalf,
+} from './model.js';
 
 const NAME_SIZE = 200;
 const LEGEND_TEXT_SIZE = 160;
+const DIFFUSER_TEXT_SIZE = 130;
+/** Côté du diffuseur dessiné dans la légende (mm). */
+const LEGEND_DIFFUSER = 300;
 
 const statusClass = (status) => `vent--${STATUSES[status] ? status : 'new'}`;
 
@@ -63,9 +76,49 @@ export function renderUnit(e) {
   return g;
 }
 
+/** Symbole d'un diffuseur (contour et lignes), en repère local. */
+function diffuserSymbol(e) {
+  const half = diffuserHalf(e);
+  const body =
+    e.shape === 'round'
+      ? svgElement('circle', { class: 'vent__body', cx: 0, cy: 0, r: half.x, ...NON_SCALING })
+      : svgElement('rect', {
+          class: 'vent__body',
+          x: -half.x,
+          y: -half.y,
+          width: half.x * 2,
+          height: half.y * 2,
+          ...NON_SCALING,
+        });
+  return [body, ...diffuserMarks(e).map(([a, b]) => svgLine('vent__mark', a, b))];
+}
+
 /**
- * Légende : un échantillon de gaine (deux traits) par statut, dessiné avec
- * les mêmes classes que les éléments du plan.
+ * Diffuseur : son symbole, et la fonction (R, E) et le débit inscrits
+ * au-dessus, toujours à l'endroit.
+ */
+export function renderDiffuser(e) {
+  const g = svgElement('g', {
+    class: `vent vent-diffuser ${statusClass(e.status)}`,
+    transform: `translate(${e.at.x} ${e.at.y})`,
+  });
+  const shape = svgElement('g', e.rotation ? { transform: `rotate(${e.rotation})` } : {});
+  shape.append(...diffuserSymbol(e));
+  g.append(shape);
+
+  const content = diffuserLabel(e);
+  if (content) {
+    const half = diffuserHalf(e);
+    const extent = e.rotation === 90 || e.rotation === 270 ? half.x : half.y;
+    const size = DIFFUSER_TEXT_SIZE;
+    g.append(text('vent__label', content, 0, -extent - size * 0.8, size));
+  }
+  return g;
+}
+
+/**
+ * Légende : un échantillon de gaine (deux traits) par statut, puis un
+ * diffuseur par fonction, dessinés avec les mêmes classes que le plan.
  */
 export function renderLegend(e) {
   const g = svgElement('g', { class: 'vent-legend', transform: `translate(${e.at.x} ${e.at.y})` });
@@ -84,15 +137,26 @@ export function renderLegend(e) {
     text('vent-legend__title', 'Légende', size.x / 2, titleHeight / 2 + padding / 3, LEGEND_TEXT_SIZE * 1.15),
   );
 
-  Object.entries(STATUSES).forEach(([status, { label }], i) => {
+  legendRows().forEach(({ kind, status, flow, label }, i) => {
     const y = titleHeight + rowHeight * (i + 0.5);
-    const row = svgElement('g', { class: `vent ${statusClass(status)}` });
     const x0 = padding;
     const x1 = padding + sampleLength;
-    row.append(
-      svgLine('vent__wall', { x: x0, y: y - sampleGap / 2 }, { x: x1, y: y - sampleGap / 2 }),
-      svgLine('vent__wall', { x: x0, y: y + sampleGap / 2 }, { x: x1, y: y + sampleGap / 2 }),
-    );
+    let row;
+    if (kind === 'status') {
+      row = svgElement('g', { class: `vent ${statusClass(status)}` });
+      row.append(
+        svgLine('vent__wall', { x: x0, y: y - sampleGap / 2 }, { x: x1, y: y - sampleGap / 2 }),
+        svgLine('vent__wall', { x: x0, y: y + sampleGap / 2 }, { x: x1, y: y + sampleGap / 2 }),
+      );
+    } else {
+      row = svgElement('g', {
+        class: `vent ${statusClass('new')}`,
+        transform: `translate(${(x0 + x1) / 2} ${y})`,
+      });
+      row.append(
+        ...diffuserSymbol({ shape: 'square', flow, size: LEGEND_DIFFUSER, rotation: 0 }),
+      );
+    }
     const caption = text('vent-legend__text', label, 0, y, LEGEND_TEXT_SIZE);
     caption.setAttribute('x', x1 + padding);
     caption.setAttribute('text-anchor', 'start');

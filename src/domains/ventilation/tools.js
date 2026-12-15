@@ -1,6 +1,6 @@
 /**
- * Outils de l'onglet Ventilation : Gaine rectangulaire, Gaine ronde, Unité
- * et Légende.
+ * Outils de l'onglet Ventilation : Gaine rectangulaire, Gaine ronde, Unité,
+ * Diffuseur et Légende.
  *
  * Chaque outil a une option Statut (nouveau, existant, démantelé), qui
  * choisit le type de trait ; l'outil Légende pose le tableau qui les
@@ -11,8 +11,16 @@ import { samePoint } from '../../core/geometry/segment.js';
 import { getElement, addElement, updateElement } from '../../core/model/document.js';
 import { MM_PER_FOOT, MM_PER_INCH } from '../../core/units/units.js';
 import {
+  addDiffuser,
   addDuct,
   addUnit,
+  CFM_MAX,
+  DIFFUSER_FLOWS,
+  DIFFUSER_SHAPES,
+  diffuserAt,
+  diffuserFields,
+  parseCfm,
+  SLOT_COUNTS,
   branchPoint,
   cleanName,
   cleanPoints,
@@ -208,6 +216,101 @@ function unitFields(at, o) {
   };
 }
 
+/** Diffuseurs carrés (côté) et ronds (diamètre) usuels (po). */
+export const SQUARE_SIZES = [6, 8, 10, 12, 14, 16, 18, 20, 22, 24].map(inches);
+export const ROUND_SIZES = [6, 8, 10, 12, 14, 16].map(inches);
+/** Longueurs de diffuseurs linéaires usuelles (po). */
+export const LINEAR_LENGTHS = [24, 36, 48, 60, 72].map(inches);
+
+const isShape = (shape) => (o) => o.shape === shape;
+
+/**
+ * Diffuseur : un clic le pose ; un clic sur un diffuseur existant change
+ * son débit. Les options de taille suivent la forme choisie.
+ */
+const diffuserTool = {
+  id: 'diffuser',
+  label: 'Diffuseur',
+  key: 'KeyD',
+  keyLabel: 'D',
+  hint: 'Cliquer pour poser le diffuseur · cliquer sur un diffuseur pour changer son débit',
+  snaps: true,
+  options: [
+    {
+      kind: 'choice',
+      id: 'flow',
+      label: 'Fonction',
+      choices: Object.entries(DIFFUSER_FLOWS).map(([value, f]) => ({ value, label: f.label })),
+      default: 'supply',
+    },
+    {
+      kind: 'choice',
+      id: 'shape',
+      label: 'Forme',
+      choices: Object.entries(DIFFUSER_SHAPES).map(([value, s]) => ({ value, label: s.label })),
+      default: 'square',
+    },
+    { kind: 'length', id: 'size', label: 'Taille', values: SQUARE_SIZES, default: inches(12), shownWhen: isShape('square') },
+    { kind: 'length', id: 'diameter', label: 'Diamètre', values: ROUND_SIZES, default: inches(8), shownWhen: isShape('round') },
+    { kind: 'length', id: 'length', label: 'Longueur', values: LINEAR_LENGTHS, default: inches(48), shownWhen: isShape('linear') },
+    {
+      kind: 'choice',
+      id: 'slots',
+      label: 'Fentes',
+      choices: SLOT_COUNTS.map((n) => ({ value: String(n), label: String(n) })),
+      default: '2',
+      shownWhen: isShape('linear'),
+    },
+    {
+      kind: 'text',
+      id: 'cfm',
+      label: 'Débit (PCM)',
+      default: '',
+      placeholder: 'Facultatif',
+      maxLength: String(CFM_MAX).length + 4,
+    },
+    STATUS_OPTION,
+    { ...ROTATION_OPTION, values: [0, 90], shownWhen: isShape('linear') },
+  ],
+
+  click({ doc, input, options, tolerance, commit, ask }) {
+    const existing = diffuserAt(doc, input.raw, tolerance);
+    if (existing) {
+      const answer = ask?.('Débit du diffuseur (PCM), vide pour l’effacer', String(existing.cfm ?? ''));
+      if (answer == null) return; // annulé
+      const cfm = parseCfm(answer);
+      if (cfm === null && String(answer).trim() !== '') return; // saisie invalide
+      if (cfm !== existing.cfm) commit(updateElement(doc, existing.id, { cfm }));
+      return;
+    }
+    commit(addDiffuser(doc, diffuserOptions(input.point, options)));
+  },
+
+  preview({ doc, input, options, tolerance }) {
+    if (diffuserAt(doc, input.raw, tolerance)) return null;
+    return {
+      elements: [{ type: VentType.DIFFUSER, ...diffuserFields(diffuserOptions(input.point, options)) }],
+    };
+  },
+
+  highlight: ({ doc, input, tolerance }) => diffuserAt(doc, input.raw, tolerance)?.id ?? null,
+};
+
+/** Options du ruban → champs d'un diffuseur. */
+function diffuserOptions(at, o) {
+  return {
+    at,
+    shape: o.shape,
+    flow: o.flow,
+    size: o.shape === 'round' ? o.diameter : o.size,
+    length: o.length,
+    slots: Number(o.slots),
+    rotation: o.rotation,
+    cfm: o.cfm,
+    status: o.status,
+  };
+}
+
 /** Légende : un clic pose le tableau (son coin supérieur gauche). */
 const legendTool = {
   id: 'vent-legend',
@@ -251,5 +354,6 @@ export const ventilationTools = [
   }),
 
   unitTool,
+  diffuserTool,
   legendTool,
 ];

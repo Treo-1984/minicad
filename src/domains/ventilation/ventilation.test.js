@@ -4,15 +4,21 @@ import { createDocument } from '../../core/model/document.js';
 import { hitTest } from '../../core/model/hitTest.js';
 import { defaultOptions, domainOfTool, findTool, getDomains } from '../../core/tools/registry.js';
 import '../index.js';
+import { isOptionShown } from '../../core/ui/ribbon.js';
 import {
+  addDiffuser,
   addDuct,
   addUnit,
   branchPoint,
   cleanPoints,
+  diffuserLabel,
+  diffuserMarks,
   ductEndingAt,
   ductLabel,
   ductOutline,
+  legendRows,
   nextUnitName,
+  parseCfm,
   VentType,
 } from './model.js';
 
@@ -51,7 +57,7 @@ describe('onglet Ventilation', () => {
   });
 
   it('propose le statut Nouveau par défaut sur chaque outil qui dessine', () => {
-    for (const id of ['duct-rect', 'duct-round', 'air-unit']) {
+    for (const id of ['duct-rect', 'duct-round', 'air-unit', 'diffuser']) {
       expect(defaultOptions(findTool(id)).status).toBe('new');
     }
   });
@@ -191,11 +197,125 @@ describe('unités', () => {
   });
 });
 
+describe('diffuseurs', () => {
+  const base = { at: p(0, 0), rotation: 0, size: 12 * IN, status: 'new', cfm: '' };
+
+  it('lit le débit saisi', () => {
+    expect(parseCfm('150')).toBe(150);
+    expect(parseCfm(' 1 200 pcm ')).toBe(1200);
+    expect(parseCfm('150 CFM')).toBe(150);
+    for (const bad of ['', '  ', 'abc', '0', '-5', '12.5', '100000']) expect(parseCfm(bad)).toBeNull();
+  });
+
+  it('inscrit la fonction et le débit', () => {
+    expect(diffuserLabel({ flow: 'supply', cfm: 200 })).toBe('200 PCM');
+    expect(diffuserLabel({ flow: 'return', cfm: 150 })).toBe('R · 150 PCM');
+    expect(diffuserLabel({ flow: 'exhaust', cfm: null })).toBe('E');
+    expect(diffuserLabel({ flow: 'supply', cfm: null })).toBe('');
+  });
+
+  it('dessine un X pour le soufflage et des hachures pour le retour et l’extraction', () => {
+    const half = 152.4; // 6 po, arrondi au centième comme le dessin
+    expect(diffuserMarks({ ...base, shape: 'square', flow: 'supply' })).toEqual([
+      [p(-half, -half), p(half, half)],
+      [p(-half, half), p(half, -half)],
+    ]);
+    const ret = diffuserMarks({ ...base, shape: 'square', flow: 'return' });
+    const ext = diffuserMarks({ ...base, shape: 'square', flow: 'exhaust' });
+    expect(ret.length).toBeGreaterThan(2);
+    // Retour « / » (y diminue quand x augmente), extraction « \ ».
+    expect(ret.every(([a, b]) => (b.y - a.y) / (b.x - a.x) < 0)).toBe(true);
+    expect(ext.every(([a, b]) => (b.y - a.y) / (b.x - a.x) > 0)).toBe(true);
+  });
+
+  it('arrête les lignes d’un diffuseur rond sur son cercle', () => {
+    const r = 6 * IN;
+    for (const flow of ['supply', 'return']) {
+      for (const [a, b] of diffuserMarks({ ...base, shape: 'round', flow })) {
+        expect(Math.hypot(a.x, a.y)).toBeCloseTo(r, 1);
+        expect(Math.hypot(b.x, b.y)).toBeCloseTo(r, 1);
+      }
+    }
+  });
+
+  it('dessine une ligne par fente sur un linéaire', () => {
+    const marks = diffuserMarks({ ...base, shape: 'linear', flow: 'supply', length: 48 * IN, slots: 3 });
+    expect(marks).toHaveLength(3);
+  });
+
+  it('se pose avec les options du ruban, sans garder celles d’une autre forme', () => {
+    const d = driver('diffuser', { flow: 'return', cfm: '150' });
+    d.click(p(1000, 1000));
+    expect(d.state.doc.elements[0]).toEqual({
+      id: 1,
+      type: VentType.DIFFUSER,
+      at: p(1000, 1000),
+      shape: 'square',
+      flow: 'return',
+      size: 12 * IN,
+      cfm: 150,
+      rotation: 0,
+      status: 'new',
+    });
+
+    const lin = driver('diffuser', { shape: 'linear', slots: '2', rotation: 90 });
+    lin.click(p(0, 0));
+    expect(lin.state.doc.elements[0]).toMatchObject({ shape: 'linear', length: 48 * IN, slots: 2, rotation: 90 });
+
+    const rnd = driver('diffuser', { shape: 'round' });
+    rnd.click(p(0, 0));
+    expect(rnd.state.doc.elements[0]).toMatchObject({ shape: 'round', size: 8 * IN, cfm: null });
+  });
+
+  it('n’affiche que les options de la forme choisie', () => {
+    const tool = findTool('diffuser');
+    const shown = (shape) =>
+      tool.options.filter((o) => isOptionShown(o, { ...defaultOptions(tool), shape })).map((o) => o.id);
+    expect(shown('square')).toEqual(['flow', 'shape', 'size', 'cfm', 'status']);
+    expect(shown('round')).toEqual(['flow', 'shape', 'diameter', 'cfm', 'status']);
+    expect(shown('linear')).toEqual(['flow', 'shape', 'length', 'slots', 'cfm', 'status', 'rotation']);
+  });
+
+  it('change de débit d’un clic dessus, et passe devant la gaine', () => {
+    const d = driver('diffuser', { cfm: '100' });
+    d.state.doc = addDuct(createDocument(), [p(-2000, 0), p(2000, 0)], rect);
+    d.click(p(0, 0));
+    expect(hitTest(d.state.doc, p(0, 0), 10)).toBe(2);
+
+    d.state.answers.push('250');
+    d.click(p(10, 10));
+    expect(d.state.doc.elements).toHaveLength(2);
+    expect(d.state.doc.elements[1].cfm).toBe(250);
+
+    // Annulé ou invalide : rien ne change ; vide : le débit est effacé.
+    const before = d.state.doc;
+    d.click(p(10, 10));
+    d.state.answers.push('beaucoup');
+    d.click(p(10, 10));
+    expect(d.state.doc).toBe(before);
+    d.state.answers.push('');
+    d.click(p(10, 10));
+    expect(d.state.doc.elements[1].cfm).toBeNull();
+  });
+
+  it('figurent dans la légende, une rangée par fonction', () => {
+    expect(legendRows().filter((r) => r.kind === 'diffuser').map((r) => r.flow)).toEqual([
+      'supply',
+      'return',
+      'exhaust',
+    ]);
+  });
+});
+
 describe('fichier', () => {
-  it('relit gaines, unités et légende, et rejette un statut inconnu', () => {
+  it('relit gaines, unités, diffuseurs et légende, et rejette un statut inconnu', () => {
     let doc = addDuct(createDocument(), [p(0, 0), p(2000, 0), p(2000, 900)], rect);
     doc = addDuct(doc, [p(0, 3000), p(2000, 3000)], round);
     doc = addUnit(doc, { at: p(5000, 0), rotation: 90, length: 1800, depth: 1200, name: 'UTA-1', status: 'demolished' });
+    doc = addDiffuser(doc, { at: p(1000, 0), shape: 'square', flow: 'supply', size: 12 * IN, cfm: '200', status: 'new' });
+    doc = addDiffuser(doc, {
+      at: p(3000, 0), shape: 'linear', flow: 'exhaust', size: 12 * IN, length: 48 * IN, slots: 2, rotation: 90, cfm: '', status: 'existing',
+    });
     const legend = driver('vent-legend');
     legend.state.doc = doc;
     legend.click(p(-3000, 0));

@@ -3,20 +3,22 @@
  */
 
 import {
+  diffuserDistance,
   ductDistance,
   isValidVent,
   legendDistance,
   unitDistance,
   VentType,
 } from './model.js';
-import { renderDuct, renderLegend, renderUnit } from './render.js';
+import { renderDiffuser, renderDuct, renderLegend, renderUnit } from './render.js';
 
 /**
  * Couches : au-dessus de l'architecture, sous le contrôle (câblage 40,
- * blocs 50) ; la légende par-dessus tout.
+ * blocs 50) ; les diffuseurs sur les gaines ; la légende par-dessus tout.
  */
 const UNIT_LAYER = 33;
 const DUCT_LAYER = 35;
+const DIFFUSER_LAYER = 37;
 const LEGEND_LAYER = 60;
 
 /** @type {import('../../core/model/elementTypes.js').ElementType[]} */
@@ -38,6 +40,15 @@ export const ventilationElementTypes = [
     distance: unitDistance,
     snapPoints: (e) => [e.at],
     render: renderUnit,
+  },
+  {
+    type: VentType.DIFFUSER,
+    layer: DIFFUSER_LAYER,
+    hitPriority: 2, // un diffuseur posé sur une gaine passe devant elle
+    isValid: isValidVent[VentType.DIFFUSER],
+    distance: diffuserDistance,
+    snapPoints: (e) => [e.at],
+    render: renderDiffuser,
   },
   {
     type: VentType.LEGEND,

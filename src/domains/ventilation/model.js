@@ -1,6 +1,6 @@
 /**
  * Éléments de ventilation : gaines (rectangulaires ou rondes), unités
- * (UTA, unités de toit…) et légende des statuts.
+ * (UTA, unités de toit…), diffuseurs et légende.
  *
  * Ce module ne touche pas au DOM : modèle, numérotation et géométrie
  * seulement (le dessin est dans render.js).
@@ -26,6 +26,19 @@
  *   name: string,           // texte inscrit dans l'unité (UTA-1, UT-2…)
  *   status: Status,
  * }} AirUnit
+ * @typedef {'square' | 'round' | 'linear'} DiffuserShape
+ * @typedef {'supply' | 'return' | 'exhaust'} DiffuserFlow
+ * @typedef {{
+ *   id: number, type: 'diffuser', at: Point, rotation: 0 | 90 | 180 | 270,
+ *   shape: DiffuserShape,
+ *   flow: DiffuserFlow,     // soufflage, retour ou extraction
+ *   size?: number,          // carré ou rond seulement : côté ou diamètre
+ *   length?: number,        // linéaire seulement : longueur
+ *   slots?: number,         // linéaire seulement : nombre de fentes (1 à 4)
+ *   cfm: number | null,     // débit en PCM, ou null s'il n'est pas inscrit
+ *   status: Status,
+ * }} Diffuser
+ *           rotation : toujours 0 sauf pour un linéaire
  * @typedef {{ id: number, type: 'vent-legend', at: Point }} Legend
  *           at : coin supérieur gauche du cadre
  */
@@ -38,6 +51,7 @@ import { MM_PER_INCH } from '../../core/units/units.js';
 export const VentType = Object.freeze({
   DUCT: 'duct',
   UNIT: 'air-unit',
+  DIFFUSER: 'diffuser',
   LEGEND: 'vent-legend',
 });
 
@@ -343,11 +357,142 @@ export function unitAt(doc, p, tolerance) {
   return best;
 }
 
+// --- Diffuseurs -------------------------------------------------------------
+
+export const DIFFUSER_SHAPES = {
+  square: { label: 'Carré' },
+  round: { label: 'Rond' },
+  linear: { label: 'Linéaire' },
+};
+
+/** Fonction du diffuseur ; tag : lettre inscrite à côté du symbole. */
+export const DIFFUSER_FLOWS = {
+  supply: { label: 'Soufflage', tag: '' },
+  return: { label: 'Retour', tag: 'R' },
+  exhaust: { label: 'Extraction', tag: 'E' },
+};
+
+export const SLOT_COUNTS = [1, 2, 3, 4];
+export const CFM_MAX = 99999;
+
+/** Largeur vue en plan d'un diffuseur linéaire : 1 po par fente, plus le cadre. */
+export const linearWidth = (slots) => (slots + 1.5) * MM_PER_INCH;
+
+/**
+ * Débit saisi (ruban ou réponse) en nombre entier de PCM, ou null s'il est
+ * vide ou invalide. « 150 », « 150 pcm » et « 1 200 » sont acceptés.
+ */
+export function parseCfm(value) {
+  if (typeof value === 'number') return Number.isInteger(value) && value > 0 && value <= CFM_MAX ? value : null;
+  const digits = String(value ?? '')
+    .replace(/\s/g, '')
+    .replace(/(pcm|cfm)$/i, '');
+  if (!/^\d+$/.test(digits)) return null;
+  const n = Number(digits);
+  return n > 0 && n <= CFM_MAX ? n : null;
+}
+
+/** Demi-dimensions d'un diffuseur dans son repère local (x : longueur). */
+export function diffuserHalf(e) {
+  if (e.shape === 'linear') return { x: e.length / 2, y: linearWidth(e.slots) / 2 };
+  return { x: e.size / 2, y: e.size / 2 };
+}
+
+export function diffuserDistance(e, p) {
+  if (e.shape === 'round') {
+    return Math.max(0, Math.hypot(p.x - e.at.x, p.y - e.at.y) - e.size / 2);
+  }
+  return rectDistance(toLocal(p, e.at, e.rotation), diffuserHalf(e));
+}
+
+/** Diffuseur sous le point p, à moins de tolerance (ou null). */
+export function diffuserAt(doc, p, tolerance) {
+  let best = null;
+  let bestDistance = Infinity;
+  for (const e of doc.elements) {
+    if (e.type !== VentType.DIFFUSER) continue;
+    const d = diffuserDistance(e, p);
+    if (d <= tolerance && d < bestDistance) {
+      best = e;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+/** Champs d'un diffuseur, sans ceux qui ne s'appliquent pas à sa forme. */
+export function diffuserFields({ at, rotation, shape, flow, size, length, slots, cfm, status }) {
+  const base = { at: { ...at }, shape, flow, cfm: parseCfm(cfm), status };
+  return shape === 'linear'
+    ? { ...base, rotation, length, slots }
+    : { ...base, size, rotation: 0 };
+}
+
+export function addDiffuser(doc, fields) {
+  return addElement(doc, { type: VentType.DIFFUSER, ...diffuserFields(fields) });
+}
+
+/** Inscription à côté du diffuseur : « R · 150 PCM », « 200 PCM », « E »… */
+export function diffuserLabel(e) {
+  return [DIFFUSER_FLOWS[e.flow]?.tag, e.cfm ? `${e.cfm} PCM` : ''].filter(Boolean).join(' · ');
+}
+
+/**
+ * Lignes du symbole, en repère local (centre à l'origine) : diagonales en X
+ * pour le soufflage, hachures « / » pour le retour et « \ » pour
+ * l'extraction, fentes pour un linéaire. Sur un rond, elles s'arrêtent au
+ * cercle.
+ *
+ * @returns {[Point, Point][]}
+ */
+export function diffuserMarks(e) {
+  const half = diffuserHalf(e);
+  if (e.shape === 'linear') {
+    const marks = [];
+    const pitch = (2 * half.y) / (e.slots + 1);
+    const inset = MM_PER_INCH / 2;
+    for (let i = 1; i <= e.slots; i += 1) {
+      const y = round(-half.y + pitch * i);
+      marks.push([{ x: -half.x + inset, y }, { x: half.x - inset, y }]);
+    }
+    return marks;
+  }
+
+  const r = half.x;
+  /** Droite y = s·x + c (s = ±1), coupée au carré ou au cercle. */
+  function line(s, c) {
+    let xa;
+    let xb;
+    if (e.shape === 'round') {
+      // x² + (s·x + c)² = r²  →  2x² + 2scx + c² − r² = 0
+      const disc = 8 * r * r - 4 * c * c;
+      if (disc <= 1e-6) return null;
+      xa = (-2 * s * c - Math.sqrt(disc)) / 4;
+      xb = (-2 * s * c + Math.sqrt(disc)) / 4;
+    } else {
+      xa = Math.max(-r, s > 0 ? -r - c : c - r);
+      xb = Math.min(r, s > 0 ? r - c : c + r);
+      if (xb - xa < 1e-6) return null;
+    }
+    return [xa, xb].map((x) => ({ x: round(x), y: round(s * x + c) }));
+  }
+
+  if (e.flow === 'supply') return [line(1, 0), line(-1, 0)];
+  // L'axe y pointe vers le bas : « / » a une pente de −1.
+  const s = e.flow === 'return' ? -1 : 1;
+  const marks = [];
+  for (let k = -2; k <= 2; k += 1) {
+    const m = line(s, k * r * 0.6);
+    if (m) marks.push(m);
+  }
+  return marks;
+}
+
 // --- Légende ----------------------------------------------------------------
 
 /** Dimensions de la légende (mm, à l'échelle du plan). */
 export const LEGEND = Object.freeze({
-  width: 2700,
+  width: 3400,
   titleHeight: 450,
   rowHeight: 400,
   padding: 150,
@@ -355,8 +500,23 @@ export const LEGEND = Object.freeze({
   sampleGap: 120, // écart entre les deux traits de l'échantillon de gaine
 });
 
+/**
+ * Rangées de la légende : un échantillon de gaine par statut, puis un
+ * diffuseur par fonction.
+ */
+export function legendRows() {
+  return [
+    ...Object.entries(STATUSES).map(([status, { label }]) => ({ kind: 'status', status, label })),
+    ...Object.entries(DIFFUSER_FLOWS).map(([flow, { label }]) => ({
+      kind: 'diffuser',
+      flow,
+      label: `Diffuseur, ${label.toLowerCase()}`,
+    })),
+  ];
+}
+
 export function legendSize() {
-  const rows = Object.keys(STATUSES).length;
+  const rows = legendRows().length;
   return { x: LEGEND.width, y: LEGEND.titleHeight + rows * LEGEND.rowHeight + LEGEND.padding };
 }
 
@@ -389,6 +549,16 @@ export const isValidVent = {
     isPositive(e.length) &&
     isPositive(e.depth) &&
     isName(e.name) &&
+    isStatus(e.status),
+  [VentType.DIFFUSER]: (e) =>
+    isPoint(e.at) &&
+    isRotation(e.rotation) &&
+    Object.hasOwn(DIFFUSER_SHAPES, e.shape) &&
+    Object.hasOwn(DIFFUSER_FLOWS, e.flow) &&
+    (e.shape === 'linear'
+      ? isPositive(e.length) && SLOT_COUNTS.includes(e.slots)
+      : isPositive(e.size)) &&
+    (e.cfm === null || parseCfm(e.cfm) === e.cfm) &&
     isStatus(e.status),
   [VentType.LEGEND]: (e) => isPoint(e.at),
 };

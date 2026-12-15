@@ -147,7 +147,7 @@ export function createRibbon(parts, handlers) {
   }
 
   function renderOptions(tool, values, unitSystem) {
-    const fields = (tool.options ?? []).map((option) => {
+    const fields = (tool.options ?? []).filter((o) => isOptionShown(o, values)).map((option) => {
       if (option.kind === 'length') return lengthField(option, values[option.id], unitSystem);
       if (option.kind === 'choice') return choiceField(option, values[option.id]);
       if (option.kind === 'text') return textField(option, values[option.id]);
@@ -178,6 +178,12 @@ export function createRibbon(parts, handlers) {
     },
   };
 }
+
+/**
+ * Une option s'affiche-t-elle ? Une option peut dépendre des autres
+ * (ex. Longueur seulement pour un diffuseur linéaire) avec `shownWhen`.
+ */
+export const isOptionShown = (option, values) => option.shownWhen?.(values) ?? true;
 
 /** Valeur suivante d'une option « cycle » (revient au début à la fin). */
 export function nextValue(option, value) {

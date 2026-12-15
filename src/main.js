@@ -36,7 +36,7 @@ import {
   toolForKey,
 } from './core/tools/registry.js';
 import { createDropdownMenu } from './core/ui/menu.js';
-import { createRibbon, nextValue } from './core/ui/ribbon.js';
+import { createRibbon, isOptionShown, nextValue } from './core/ui/ribbon.js';
 import { createTextEditor } from './core/ui/textEditor.js';
 import { createTitleBlock } from './core/ui/titleBlock.js';
 import { renderPrintSheet } from './core/print/printSheet.js';
@@ -665,9 +665,15 @@ svg.addEventListener('pointerleave', () => {
 const isTypingTarget = (target) =>
   target instanceof HTMLElement && target.matches('input, select, textarea, [role="menuitem"]');
 
-/** Option « cycle » de l'outil actif liée à cette touche (ex. R), ou null. */
+/** Option « cycle » affichée de l'outil actif liée à cette touche (ex. R), ou null. */
 function optionForKey(code) {
-  return currentTool().options?.find((o) => o.kind === 'cycle' && o.key === code) ?? null;
+  const tool = currentTool();
+  const values = optionsOf(tool);
+  return (
+    tool.options?.find(
+      (o) => o.kind === 'cycle' && o.key === code && isOptionShown(o, values),
+    ) ?? null
+  );
 }
 
 window.addEventListener('keydown', (event) => {

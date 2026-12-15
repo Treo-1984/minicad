@@ -463,7 +463,8 @@ button:hover {
   fill: #fff;
 }
 
-.vent .vent__vane {
+.vent .vent__vane,
+.vent .vent__mark {
   stroke: var(--vent);
   stroke-width: 1;
   stroke-dasharray: var(--vent-dash);
