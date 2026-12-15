@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b82ea"/>
+      <stop offset="1" stop-color="#1557b0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Murs du plan, avec une porte en bas à droite -->
+  <path d="M300 372H140V140H372V372H344" fill="none" stroke="#fff" stroke-width="28" stroke-linecap="square" stroke-linejoin="miter"/>
+  <!-- Gaine en L -->
+  <path d="M154 222H276V262" fill="none" stroke="#9fd3ff" stroke-width="38" stroke-linejoin="miter"/>
+  <!-- Diffuseur -->
+  <rect x="244" y="262" width="64" height="64" fill="#1a68c8" stroke="#fff" stroke-width="12"/>
+  <path d="M250 268L302 320M302 268L250 320" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+</svg>
