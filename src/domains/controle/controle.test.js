@@ -123,6 +123,7 @@ describe('fichiers', () => {
     doc = addDevice(doc, vav(p(30, 30), { reheat: 'hydronic', rotation: 180 }));
     doc = addDevice(doc, damper(p(40, 40), 'motorized'));
     doc = addWire(doc, p(0, 0), p(20, 20));
+    doc = addWire(doc, p(20, 20), p(40, 40), 'com');
     const { doc: read, skipped } = parsePlan(serializePlan(doc));
     expect(skipped).toBe(0);
     expect(read.elements).toEqual(doc.elements);
@@ -137,11 +138,23 @@ describe('fichiers', () => {
         { id: 1, type: 'sensor', at: p(0, 0), kind: 'constructor', tag: 'T-1' },
         { id: 2, type: 'vav', at: p(0, 0), rotation: 45, inlet: 200, reheat: 'none', tag: 'VAV-1' },
         { id: 3, type: 'damper', at: p(0, 0), rotation: 0, kind: 'fire', width: 300, tag: '' },
+        { id: 4, type: 'control-wire', a: p(0, 0), b: p(10, 0), kind: '120v' },
       ],
     };
     const { doc: read, skipped } = parsePlan(serializePlan(bad));
     expect(read.elements).toEqual([]);
-    expect(skipped).toBe(3);
+    expect(skipped).toBe(4);
+  });
+
+  it('relit un câble tracé avant la distinction 24 V / com', () => {
+    const old = {
+      ...createDocument(),
+      nextId: 2,
+      elements: [{ id: 1, type: 'control-wire', a: p(0, 0), b: p(10, 0) }],
+    };
+    const { doc: read, skipped } = parsePlan(serializePlan(old));
+    expect(skipped).toBe(0);
+    expect(read.elements).toEqual(old.elements);
   });
 });
 
@@ -240,5 +253,22 @@ describe('outils', () => {
       [p(0, 0), p(1000, 0)],
       [p(1000, 0), p(1000, 1000)],
     ]);
+  });
+
+  it('trace du 24 V par défaut, ou de la communication au choix', () => {
+    const tool = findTool('control-wire');
+    const options = defaultOptions(tool);
+    expect(options.kind).toBe('24v');
+
+    const draw = (kind) => {
+      const session = { start: p(0, 0) };
+      const { ctx: c, committed } = ctx(createDocument(), p(1000, 0), { kind });
+      c.session = session;
+      expect(tool.preview(c).elements[0].kind).toBe(kind);
+      tool.click(c);
+      return committed[0].elements[0].kind;
+    };
+    expect(draw('24v')).toBe('24v');
+    expect(draw('com')).toBe('com');
   });
 });

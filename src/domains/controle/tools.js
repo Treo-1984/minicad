@@ -18,6 +18,7 @@ import {
   ROTATIONS,
   SENSOR_KINDS,
   tagPrefix,
+  WIRE_KINDS,
 } from './devices.js';
 
 const inches = (n) => n * MM_PER_INCH;
@@ -77,24 +78,24 @@ const wireTool = {
   keyLabel: 'K',
   hint: 'Cliquer de bloc en bloc · Maj : orthogonal · Échap ou clic droit : terminer',
   snaps: true,
-  options: [],
+  options: [choice('kind', 'Type', WIRE_KINDS, '24v')],
   anchor: (session) => session.start ?? null,
 
-  click({ doc, input, session, commit }) {
+  click({ doc, input, options, session, commit }) {
     if (!session.start) {
       session.start = input.point;
     } else if (samePoint(session.start, input.point)) {
       session.start = null;
     } else {
-      commit(addWire(doc, session.start, input.point));
+      commit(addWire(doc, session.start, input.point, options.kind));
       session.start = input.point;
     }
   },
 
-  preview({ input, session }) {
+  preview({ input, options, session }) {
     if (!session.start || samePoint(session.start, input.point)) return null;
     return {
-      elements: [{ type: CtrlType.WIRE, a: session.start, b: input.point }],
+      elements: [{ type: CtrlType.WIRE, a: session.start, b: input.point, kind: options.kind }],
       measure: { a: session.start, b: input.point },
     };
   },

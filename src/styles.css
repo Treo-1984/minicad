@@ -11,6 +11,8 @@
   --wall: #4a5563;
   --danger: #d64545;
   --ctrl: #0f7b6c;
+  --wire-24v: #d32f2f;
+  --wire-com: #1565c0;
 
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 14px;
@@ -377,15 +379,49 @@ button:hover {
   stroke-linejoin: round;
 }
 
+/* Câblage : 24 V en rouge plein, communication en bleu pointillé. */
 .ctrl-wire {
-  stroke: var(--ctrl);
+  --wire: var(--ctrl);
+}
+
+.ctrl-wire--24v {
+  --wire: var(--wire-24v);
+}
+
+.ctrl-wire--com {
+  --wire: var(--wire-com);
+}
+
+.ctrl-wire .ctrl-wire__line {
+  stroke: var(--wire);
+  stroke-width: 1.5;
+}
+
+.ctrl-wire--legacy .ctrl-wire__line {
   stroke-width: 1;
   stroke-dasharray: 6 4;
 }
 
-.is-hovered .ctrl__body,
-.is-hovered.ctrl-wire {
+.ctrl-wire--com .ctrl-wire__line {
+  stroke-dasharray: 8 4;
+}
+
+.ctrl-wire__mark {
+  fill: var(--wire);
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 30; /* mm : halo blanc qui coupe le câble sous le texte */
+  stroke-linejoin: round;
+}
+
+.is-hovered .ctrl__body {
   stroke: var(--danger);
+}
+
+/* Le rouge est pris par le 24 V : un câble survolé s'épaissit plutôt. */
+.is-hovered.ctrl-wire .ctrl-wire__line {
+  stroke-width: 3.5;
 }
 
 .is-hovered .ctrl__symbol {

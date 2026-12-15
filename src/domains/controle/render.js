@@ -15,6 +15,7 @@ import {
   THERMOSTAT_HALF,
   VAV_INLET_LENGTH,
   vavBodyHalf,
+  WIRE_KINDS,
 } from './devices.js';
 
 /** Taille des textes (mm à l'échelle du plan). */
@@ -187,6 +188,23 @@ export function renderDamper(e) {
   return g;
 }
 
+/** Longueur minimale (mm) d'un segment pour y inscrire 24V ou COM. */
+const WIRE_MARK_MIN_LENGTH = 600;
+
+/**
+ * Câble : rouge plein pour le 24 V, bleu pointillé pour la communication
+ * (lisible aussi imprimé en noir et blanc). Le type est inscrit au milieu
+ * des segments assez longs.
+ */
 export function renderWire(e) {
-  return svgLine('ctrl-wire', e.a, e.b);
+  const kind = WIRE_KINDS[e.kind] ? e.kind : 'legacy';
+  const g = svgElement('g', { class: `ctrl-wire ctrl-wire--${kind}` });
+  g.append(svgLine('ctrl-wire__line', e.a, e.b));
+
+  const mark = WIRE_KINDS[e.kind]?.mark;
+  if (mark && Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y) >= WIRE_MARK_MIN_LENGTH) {
+    const mid = { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };
+    g.append(text('ctrl-wire__mark', mark, mid.x, mid.y, TAG_SIZE));
+  }
+  return g;
 }

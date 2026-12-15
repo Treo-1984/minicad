@@ -27,7 +27,8 @@
  *   tag: string,
  * }} Damper
  * @typedef {{ id: number, type: 'controller', at: Point, tag: string }} Controller
- * @typedef {{ id: number, type: 'control-wire', a: Point, b: Point }} ControlWire
+ * @typedef {{ id: number, type: 'control-wire', a: Point, b: Point, kind?: WireKind }} ControlWire
+ *           (kind absent : câble tracé avant la distinction 24 V / com)
  */
 
 import { projectOnSegment, samePoint } from '../../core/geometry/segment.js';
@@ -69,6 +70,15 @@ export const REHEAT_KINDS = {
   none: { label: 'Aucun' },
   electric: { label: 'Électrique' },
   hydronic: { label: 'Eau chaude' },
+};
+
+/**
+ * Sortes de câblage. `mark` est le texte inscrit sur le câble au plan.
+ * @typedef {'24v' | 'com'} WireKind
+ */
+export const WIRE_KINDS = {
+  '24v': { label: '24 V', mark: '24V' },
+  com: { label: 'Communication', mark: 'COM' },
 };
 
 export const ROTATIONS = [0, 90, 180, 270];
@@ -139,9 +149,9 @@ export function addDevice(doc, fields) {
 }
 
 /** Ajoute un segment de câblage. Un segment de longueur nulle est ignoré. */
-export function addWire(doc, a, b) {
+export function addWire(doc, a, b, kind = '24v') {
   if (samePoint(a, b)) return doc;
-  return addElement(doc, { type: CtrlType.WIRE, a: { ...a }, b: { ...b } });
+  return addElement(doc, { type: CtrlType.WIRE, a: { ...a }, b: { ...b }, kind });
 }
 
 // --- Géométrie -------------------------------------------------------------
@@ -230,6 +240,10 @@ export const isValidDevice = {
     isPoint(e.at) && isTag(e.tag) && isRotation(e.rotation) && isPositive(e.inlet) && Object.hasOwn(REHEAT_KINDS, e.reheat),
   [CtrlType.DAMPER]: (e) =>
     isPoint(e.at) && isTag(e.tag) && isRotation(e.rotation) && isPositive(e.width) && Object.hasOwn(DAMPER_KINDS, e.kind),
-  [CtrlType.WIRE]: (e) => isPoint(e.a) && isPoint(e.b) && !samePoint(e.a, e.b),
+  [CtrlType.WIRE]: (e) =>
+    isPoint(e.a) &&
+    isPoint(e.b) &&
+    !samePoint(e.a, e.b) &&
+    (e.kind === undefined || Object.hasOwn(WIRE_KINDS, e.kind)),
 };
 

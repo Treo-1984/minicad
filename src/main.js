@@ -105,7 +105,16 @@ const state = {
 };
 
 const currentDoc = () => state.history.present;
-const currentTool = () => findTool(state.toolId);
+
+/** « Outil » en vigueur quand rien n'est choisi (après Échap) : un clic ne fait rien. */
+const NO_TOOL = {
+  id: 'none',
+  label: 'Aucun outil',
+  hint: 'Choisir un outil dans le ruban',
+  options: [],
+  click() {},
+};
+const currentTool = () => findTool(state.toolId) ?? NO_TOOL;
 
 function optionsOf(tool) {
   state.toolOptions[tool.id] ??= defaultOptions(tool);
@@ -116,6 +125,23 @@ function optionsOf(tool) {
 function resetToolSession() {
   state.toolSession = {};
   requestRender();
+}
+
+/** L'outil a-t-il une action en cours (ex. premier point d'un mur) ? */
+const hasToolSession = () => Object.values(state.toolSession).some((v) => v != null);
+
+/**
+ * Échap : termine d'abord l'action en cours ; si rien n'est en cours,
+ * désélectionne l'outil, quel que soit l'onglet.
+ */
+function escape() {
+  if (hasToolSession()) {
+    resetToolSession();
+  } else if (state.toolId !== null) {
+    state.toolId = null;
+    state.toolSession = {};
+    refreshRibbon();
+  }
 }
 
 // --- Saisie : où pointe l'utilisateur ? -----------------------------------
@@ -561,7 +587,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault(); // évite le défilement de la page
     state.spaceDown = true;
   } else if (event.key === 'Escape') {
-    resetToolSession();
+    escape();
   } else if (optionForKey(event.code)) {
     const option = optionForKey(event.code);
     setOption(option.id, nextValue(option, optionsOf(currentTool())[option.id]));
