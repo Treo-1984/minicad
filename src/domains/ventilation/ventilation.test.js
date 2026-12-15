@@ -326,7 +326,7 @@ describe('fichier', () => {
     expect(reread.doc.elements).toEqual(doc.elements);
 
     const broken = JSON.parse(serializePlan(doc));
-    broken.elements[0].status = 'peut-être';
+    broken.pages[0].doc.elements[0].status = 'peut-être';
     expect(parsePlan(JSON.stringify(broken)).skipped).toBe(1);
   });
 });

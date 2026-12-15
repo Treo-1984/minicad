@@ -8,6 +8,7 @@
 
 import { cleanInfoText, createDocument, DOCUMENT_VERSION } from './document.js';
 import { getElementType } from './elementTypes.js';
+import { createProject, parseProject, projectData } from './project.js';
 import { isId } from './validate.js';
 
 export const STORAGE_KEY = 'minicad.document';
@@ -110,6 +111,28 @@ export function saveSession(storage, session) {
 export function saveDocument(storage, doc) {
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(doc));
+    return true;
+  } catch {
+    return false; // stockage plein ou désactivé : on continue sans sauvegarde
+  }
+}
+
+// --- Projet à plusieurs pages ---------------------------------------------------
+
+/** @param {Storage} storage @returns {import('./project.js').Project} */
+export function loadProject(storage) {
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
+    return raw ? parseProject(JSON.parse(raw), parseDocument) : createProject();
+  } catch {
+    return createProject();
+  }
+}
+
+/** @param {Storage} storage @returns {boolean} false si l'écriture a échoué */
+export function saveProject(storage, project) {
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify({ version: DOCUMENT_VERSION, ...projectData(project) }));
     return true;
   } catch {
     return false; // stockage plein ou désactivé : on continue sans sauvegarde
