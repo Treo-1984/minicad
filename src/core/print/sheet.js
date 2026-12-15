@@ -22,9 +22,23 @@ export const SHEET = Object.freeze({
   titleWidth: 200,
 });
 
-/** Échelles d'architecture usuelles, de la plus grande à la plus petite. */
+/** Échelle d'ingénieur (1" = 10'-0"…) : au choix seulement, jamais automatique. */
+const engineering = (feet) => ({ label: `1" = ${feet}'-0"`, ratio: feet * 12, auto: false });
+
+/** Échelles métriques ; celles hors de « auto » ne sont qu'au choix. */
+const metric = (ratios, auto) => ratios.map((ratio) => ({ label: `1:${ratio}`, ratio, auto }));
+
+const byRatio = (a, b) => a.ratio - b.ratio;
+
+/**
+ * Échelles proposées, de la plus grande à la plus petite. Le choix
+ * automatique ne retient que les échelles d'architecture usuelles
+ * (auto ≠ false) ; les autres (détails, ingénieur…) se choisissent à la main.
+ */
 export const SCALES = {
   [UnitSystem.IMPERIAL]: [
+    { label: '3" = 1\'-0"', ratio: 4, auto: false },
+    { label: '1 1/2" = 1\'-0"', ratio: 8, auto: false },
     { label: '1" = 1\'-0"', ratio: 12 },
     { label: '3/4" = 1\'-0"', ratio: 16 },
     { label: '1/2" = 1\'-0"', ratio: 24 },
@@ -35,11 +49,13 @@ export const SCALES = {
     { label: '3/32" = 1\'-0"', ratio: 128 },
     { label: '1/16" = 1\'-0"', ratio: 192 },
     { label: '1/32" = 1\'-0"', ratio: 384 },
-  ],
-  [UnitSystem.METRIC]: [20, 25, 50, 75, 100, 125, 200, 250, 500, 1000].map((ratio) => ({
-    label: `1:${ratio}`,
-    ratio,
-  })),
+    { label: '1/64" = 1\'-0"', ratio: 768, auto: false },
+    ...[10, 20, 30, 40, 50, 60, 100].map(engineering),
+  ].sort(byRatio),
+  [UnitSystem.METRIC]: [
+    ...metric([20, 25, 50, 75, 100, 125, 200, 250, 500, 1000], true),
+    ...metric([1, 2, 5, 10, 15, 30, 40, 150, 300, 400, 750, 1500, 2000], false),
+  ].sort(byRatio),
 };
 
 /** Zone où le plan est dessiné : le cadre, moins le cartouche et une marge. */
@@ -64,7 +80,7 @@ export function fits(bounds, ratio, area = drawingArea()) {
  * @returns {{ label: string, ratio: number, fits: boolean }}
  */
 export function chooseScale(bounds, unitSystem, area = drawingArea()) {
-  const scales = SCALES[unitSystem] ?? SCALES[UnitSystem.IMPERIAL];
+  const scales = (SCALES[unitSystem] ?? SCALES[UnitSystem.IMPERIAL]).filter((s) => s.auto !== false);
   const found = scales.find((s) => fits(bounds, s.ratio, area));
   return found ? { ...found, fits: true } : { ...scales[scales.length - 1], fits: false };
 }

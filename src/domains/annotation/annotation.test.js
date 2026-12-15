@@ -11,6 +11,7 @@ import {
   annotationAt,
   AnnotType,
   cleanText,
+  editingNumbers,
   leaderLayout,
   noteNumberAt,
   numberedNotes,
@@ -83,6 +84,39 @@ describe('numberedNotes', () => {
       '',
       '2. Vérifier le VAV',
     ]);
+  });
+});
+
+describe('saisie d’un bloc de notes', () => {
+  it('numérote déjà la ligne commencée après Entrée', () => {
+    expect(editingNumbers('')).toEqual(['1.']);
+    expect(editingNumbers('Isoler les gaines\n')).toEqual(['1.', '2.']);
+    expect(editingNumbers('A\n\nB')).toEqual(['1.', '', '2.']);
+  });
+
+  it('montre le cadre numéroté qui suit le texte tapé', () => {
+    const h = harness('notes');
+    h.click(0, 0);
+    const { request } = h.editor;
+    expect(request.list).toBe(true);
+    const [preview] = request.preview('Première\nDeuxième');
+    expect(preview).toMatchObject({ type: AnnotType.NOTES, text: 'Première\nDeuxième', editing: true });
+    // Le texte se tape après la colonne des numéros, plus loin à partir de 10.
+    const one = request.at('A').x;
+    const ten = request.at('1\n2\n3\n4\n5\n6\n7\n8\n9\n10').x;
+    expect(one).toBeGreaterThan(0);
+    expect(ten).toBeGreaterThan(one);
+    h.type('Première\nDeuxième');
+    expect(numberedNotes(h.doc.elements[0].text)).toEqual(['1. Première', '2. Deuxième']);
+  });
+
+  it('masque le bloc modifié pendant la saisie', () => {
+    const h = harness('notes');
+    h.click(0, 0);
+    h.type('Une note');
+    const id = h.doc.elements[0].id;
+    h.click(50, 50);
+    expect(h.editor.request.replaces).toBe(id);
   });
 });
 

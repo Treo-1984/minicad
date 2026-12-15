@@ -24,7 +24,7 @@ import {
   isNoteNumber,
   leaderLayout,
   noteNumberAt,
-  notesLayout,
+  notesEditAt,
   ROTATIONS,
   TITLE_MAX,
 } from './model.js';
@@ -59,6 +59,23 @@ export function editNoteRef(ctx, element) {
   }
 }
 
+/**
+ * Saisie d'un bloc de notes : le cadre grandit et chaque ligne reçoit son
+ * numéro au fur et à mesure ; le texte se tape après la colonne des numéros.
+ * @param {{ at: object, title: string, size: number }} block
+ */
+function notesEditing(block) {
+  const withText = (text) => ({ type: AnnotType.NOTES, at: block.at, title: block.title, size: block.size, text });
+  return {
+    at: (text) => notesEditAt(withText(text)),
+    size: block.size,
+    align: 'start',
+    placeholder: NOTES_PLACEHOLDER,
+    list: true,
+    preview: (text) => [{ ...withText(text), editing: true }],
+  };
+}
+
 function editExisting(ctx, element) {
   const request = { value: element.text, size: element.size };
   if (element.type === AnnotType.TEXT) {
@@ -67,13 +84,7 @@ function editExisting(ctx, element) {
     const layout = leaderLayout(element);
     Object.assign(request, { at: layout.textAt, align: layout.align });
   } else {
-    const { padding, titleHeight } = notesLayout(element);
-    Object.assign(request, {
-      at: { x: element.at.x + padding, y: element.at.y + padding * 0.6 + titleHeight },
-      align: 'start',
-      placeholder: NOTES_PLACEHOLDER,
-      list: true,
-    });
+    Object.assign(request, notesEditing(element), { replaces: element.id });
   }
   ctx.editText?.(request, (text, doc) => {
     if (text === null) return null;
@@ -231,18 +242,8 @@ const notesTool = {
     if (tryEdit(ctx, false)) return;
     const { input, options } = ctx;
     const fields = { at: input.point, title: options.title ?? '', size: options.size };
-    const { padding, titleHeight } = notesLayout({ ...fields, text: ' ' });
-    ctx.editText?.(
-      {
-        at: { x: fields.at.x + padding, y: fields.at.y + padding * 0.6 + titleHeight },
-        size: options.size,
-        align: 'start',
-        value: '',
-        placeholder: NOTES_PLACEHOLDER,
-        list: true,
-        preview: [{ type: AnnotType.NOTES, ...fields, text: ' ' }],
-      },
-      (text, doc) => (text === null ? null : addNotes(doc, { ...fields, text })),
+    ctx.editText?.({ ...notesEditing(fields), value: '' }, (text, doc) =>
+      text === null ? null : addNotes(doc, { ...fields, text }),
     );
   },
 

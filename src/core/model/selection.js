@@ -195,3 +195,34 @@ export function setStatus(doc, ids, status) {
     doc,
   );
 }
+
+// --- Hauteur (textes, notes, annotations) --------------------------------------
+
+const sizesOf = (e) => getElementType(e.type)?.sizes ?? null;
+
+/**
+ * Hauteurs proposées pour la sélection : celles du premier élément
+ * sélectionné dont la hauteur se règle (texte, bloc de notes…), ou null.
+ */
+export function sizeChoices(doc, ids) {
+  const set = new Set(ids);
+  const first = doc.elements.find((e) => set.has(e.id) && sizesOf(e));
+  return first ? sizesOf(first) : null;
+}
+
+/** Hauteur commune des éléments sélectionnés qui en ont une ; null s'ils diffèrent. */
+export function commonSize(doc, ids) {
+  const set = new Set(ids);
+  const sizes = new Set(doc.elements.filter((e) => set.has(e.id) && sizesOf(e)).map((e) => e.size));
+  return sizes.size === 1 ? [...sizes][0] : null;
+}
+
+/** Donne une hauteur aux éléments sélectionnés dont la hauteur se règle. */
+export function setSize(doc, ids, size) {
+  if (!(size > 0)) return doc;
+  const set = new Set(ids);
+  return doc.elements.reduce(
+    (next, e) => (set.has(e.id) && sizesOf(e) && e.size !== size ? updateElement(next, e.id, { size }) : next),
+    doc,
+  );
+}

@@ -27,13 +27,16 @@ import { getElementType, hostIdOf } from './core/model/elementTypes.js';
 import { hitTest } from './core/model/hitTest.js';
 import {
   clipCenter,
+  commonSize,
   commonStatus,
   copyElements,
   moveElements,
   parseClip,
   pasteElements,
   removeElements,
+  setSize,
   setStatus,
+  sizeChoices,
 } from './core/model/selection.js';
 import { STATUSES } from './core/model/status.js';
 import { canRedo, canUndo, commit, createHistory, redo, undo } from './core/model/history.js';
@@ -84,6 +87,16 @@ const selectionTool = {
       default: '',
       // Seulement si la sélection contient un élément qui porte un statut.
       shownWhen: (values) => values.statusable === true,
+    },
+    {
+      // Hauteur des textes, notes et annotations sélectionnés ; la liste est
+      // celle du type sélectionné (remplie par setSelection).
+      kind: 'length',
+      id: 'size',
+      label: 'Hauteur',
+      values: [],
+      default: null,
+      shownWhen: (values) => values.sizable === true,
     },
   ],
   click() {},
@@ -245,7 +258,9 @@ function toolContext() {
 
 // --- Saisie de texte sur le plan -------------------------------------------
 
-const textEditor = createTextEditor(document.querySelector('.drawing'));
+const textEditor = createTextEditor(document.querySelector('.drawing'), {
+  onInput: () => requestRender(),
+});
 
 /**
  * Ouvre l'éditeur de texte pour un outil. À la fermeture, l'outil reçoit le
@@ -300,6 +315,10 @@ function setSelection(ids) {
   const options = optionsOf(selectionTool);
   options.status = commonStatus(doc, ids);
   options.statusable = ids.some((id) => getElementType(getElement(doc, id)?.type)?.statusable);
+  const sizes = sizeChoices(doc, ids);
+  selectionTool.options.find((o) => o.id === 'size').values = sizes ?? [];
+  options.sizable = sizes !== null;
+  options.size = commonSize(doc, ids);
   if (state.toolId === selectionTool.id) refreshRibbon();
   requestRender();
 }
@@ -577,6 +596,12 @@ function setOption(optionId, value) {
   if (tool === selectionTool && optionId === 'status') {
     // Le statut choisi s'applique aux éléments sélectionnés.
     applyChange(setStatus(currentDoc(), state.selection, value));
+    setSelection(state.selection);
+    return;
+  }
+  if (tool === selectionTool && optionId === 'size') {
+    // La hauteur choisie s'applique aux textes et notes sélectionnés.
+    applyChange(setSize(currentDoc(), state.selection, value));
     setSelection(state.selection);
     return;
   }
@@ -910,6 +935,7 @@ function render() {
   drawSnapMarker(tool, state.drag ? null : ctx?.input);
   drawPreview(tool, ctx);
   plan.highlight(ctx ? (tool.highlight?.(ctx) ?? null) : null);
+  plan.hide(textEditor.replaces());
   drawSelection();
   const overItem =
     tool === selectionTool && ctx !== null && !state.drag && hitTest(doc, ctx.input.raw, ctx.tolerance) !== null;

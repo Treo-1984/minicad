@@ -7,7 +7,7 @@
  */
 
 import { NON_SCALING, svgElement, svgLine, svgPoints } from '../../core/view/svg.js';
-import { LINE_HEIGHT, leaderLayout, noteRefHexagon, notesLayout, textLines } from './model.js';
+import { editingNumbers, LINE_HEIGHT, leaderLayout, noteRefHexagon, notesLayout, textLines } from './model.js';
 
 /**
  * Bloc de lignes : la première ligne occupe [top, top + interligne].
@@ -64,7 +64,10 @@ export function renderNotes(e) {
       }),
     );
   }
-  g.append(textBlock('annot__text', lines, padding, padding * 0.6 + titleHeight, e.size, 'start'));
+  // Pendant la saisie (aperçu), seuls les numéros sont dessinés : le texte
+  // est dans l'éditeur posé juste à côté.
+  const shown = e.editing ? editingNumbers(e.text) : lines;
+  g.append(textBlock('annot__text', shown, padding, padding * 0.6 + titleHeight, e.size, 'start'));
   return g;
 }
 

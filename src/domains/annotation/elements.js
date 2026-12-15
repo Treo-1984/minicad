@@ -14,7 +14,7 @@ import {
   textDistance,
 } from './model.js';
 import { renderLeader, renderNoteRef, renderNotes, renderText } from './render.js';
-import { editAnnotation, editNoteRef } from './tools.js';
+import { editAnnotation, editNoteRef, TEXT_SIZES } from './tools.js';
 
 const ANNOTATION_LAYER = 70;
 
@@ -23,6 +23,7 @@ export const annotationElementTypes = [
   {
     type: AnnotType.TEXT,
     layer: ANNOTATION_LAYER,
+    sizes: TEXT_SIZES, // hauteur réglable avec l'outil Sélection
     hitPriority: 2,
     isValid: isValidAnnotation[AnnotType.TEXT],
     distance: textDistance,
@@ -32,6 +33,7 @@ export const annotationElementTypes = [
   {
     type: AnnotType.LEADER,
     layer: ANNOTATION_LAYER,
+    sizes: TEXT_SIZES, // hauteur réglable avec l'outil Sélection
     hitPriority: 2,
     isValid: isValidAnnotation[AnnotType.LEADER],
     distance: leaderDistance,
@@ -41,6 +43,7 @@ export const annotationElementTypes = [
   {
     type: AnnotType.NOTES,
     layer: ANNOTATION_LAYER,
+    sizes: TEXT_SIZES, // hauteur réglable avec l'outil Sélection
     hitPriority: 2,
     isValid: isValidAnnotation[AnnotType.NOTES],
     distance: notesDistance,
@@ -52,6 +55,7 @@ export const annotationElementTypes = [
     // Copié seul, il renvoie toujours au même bloc.
     type: AnnotType.NOTE_REF,
     layer: ANNOTATION_LAYER,
+    sizes: TEXT_SIZES, // hauteur réglable avec l'outil Sélection
     hitPriority: 3, // passe devant le bloc de notes ou le texte qu'il recouvre
     hostField: 'notesId',
     hostType: AnnotType.NOTES,

@@ -114,6 +114,21 @@ export function numberedNotes(text) {
   });
 }
 
+/**
+ * Numéros d'un bloc pendant la saisie, ligne par ligne : comme au dessin,
+ * mais la dernière ligne, même vide, porte déjà son numéro (la note que
+ * l'on commence après Entrée).
+ */
+export function editingNumbers(text) {
+  const lines = textLines(text);
+  let n = 0;
+  return lines.map((line, i) => {
+    if (line.trim() === '' && i < lines.length - 1) return '';
+    n += 1;
+    return `${n}.`;
+  });
+}
+
 /** Taille estimée d'un bloc de lignes (sans le DOM). */
 export function blockSize(lines, size) {
   const longest = Math.max(1, ...lines.map((l) => [...l].length));
@@ -275,6 +290,19 @@ export function notesLayout(e) {
   const width = Math.max(body.x, title.x) + padding * 2;
   const height = padding + titleHeight + body.y + padding * 0.6;
   return { padding, titleHeight, lines, width, height };
+}
+
+/**
+ * Haut-gauche du texte d'un bloc en cours de saisie : après la colonne des
+ * numéros (« 1. », « 12. »…), là où le texte des notes est dessiné.
+ */
+export function notesEditAt(e) {
+  const { padding, titleHeight } = notesLayout(e);
+  const gutter = Math.max(...editingNumbers(e.text).map((s) => s.length)) + 1;
+  return {
+    x: e.at.x + padding + gutter * e.size * CHAR_WIDTH,
+    y: e.at.y + padding * 0.6 + titleHeight,
+  };
 }
 
 export function notesDistance(e, p) {

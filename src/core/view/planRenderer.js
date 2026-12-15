@@ -45,6 +45,7 @@ export function viewportTransform(vp) {
 /** @param {SVGGElement} group */
 export function createPlanRenderer(group) {
   let highlighted = null;
+  let hidden = null;
 
   return {
     setViewport(vp) {
@@ -55,6 +56,16 @@ export function createPlanRenderer(group) {
     render(doc) {
       group.replaceChildren(buildPlanNodes(doc.elements, elementFinder(doc.elements)));
       highlighted = null;
+      hidden = null;
+    },
+
+    /** Masque un élément (ex. pendant que l'éditeur de texte le remplace), ou aucun. */
+    hide(id) {
+      const node = id == null ? null : group.querySelector(`[data-id="${id}"]`);
+      if (node === hidden) return;
+      hidden?.removeAttribute('visibility');
+      node?.setAttribute('visibility', 'hidden');
+      hidden = node;
     },
 
     /** Met un élément en évidence (gomme), ou aucun si id est null. */

@@ -19,20 +19,28 @@ const LINE_HEIGHT = 1.4; // même interligne que le dessin des annotations
 
 /**
  * @typedef {object} TextEditRequest
- * @property {{ x: number, y: number }} at   ancrage : haut de la première ligne (mm)
+ * @property {{ x: number, y: number } | ((text: string) => { x: number, y: number })} at
+ *           ancrage : haut de la première ligne (mm), fixe ou selon le texte tapé
  * @property {number} size                  hauteur du texte (mm)
  * @property {'start' | 'middle' | 'end'} [align]
  * @property {boolean} [bold]
  * @property {string} [value]               texte de départ
  * @property {string} [placeholder]
- * @property {object[]} [preview]           éléments affichés en aperçu pendant
- *           la saisie (ex. la flèche d'une annotation)
+ * @property {object[] | ((text: string) => object[])} [preview]  éléments
+ *           affichés en aperçu pendant la saisie (ex. la flèche d'une
+ *           annotation), fixes ou selon le texte tapé
+ * @property {number} [replaces]           id de l'élément modifié, masqué tant
+ *           que l'aperçu le remplace
  * @property {boolean} [list]               une ligne par entrée : Entrée ajoute
  *           une ligne, Ctrl+Entrée valide
  */
 
-/** @param {HTMLElement} container  conteneur positionné (zone de dessin) */
-export function createTextEditor(container) {
+/**
+ * @param {HTMLElement} container  conteneur positionné (zone de dessin)
+ * @param {{ onInput?: () => void }} [hooks]  onInput : le texte a changé
+ *        (pour redessiner un aperçu qui en dépend)
+ */
+export function createTextEditor(container, { onInput } = {}) {
   const area = document.createElement('textarea');
   area.className = 'text-editor';
   area.spellcheck = true;
@@ -56,7 +64,7 @@ export function createTextEditor(container) {
   function place() {
     if (!current || !viewport) return;
     const { at, size, align = 'start' } = current.request;
-    const p = worldToScreen(viewport, at);
+    const p = worldToScreen(viewport, typeof at === 'function' ? at(area.value) : at);
     const fontPx = Math.max(MIN_FONT_PX, size * viewport.scale);
     area.style.left = `${p.x}px`;
     area.style.top = `${p.y}px`;
@@ -95,7 +103,11 @@ export function createTextEditor(container) {
       close(true);
     }
   });
-  area.addEventListener('input', fit);
+  area.addEventListener('input', () => {
+    fit();
+    place();
+    onInput?.();
+  });
   area.addEventListener('blur', () => close(true));
 
   return {
@@ -121,8 +133,14 @@ export function createTextEditor(container) {
 
     isOpen: () => current !== null,
 
+    /** Élément du plan que l'aperçu remplace pendant la saisie (masqué), ou null. */
+    replaces: () => current?.request.replaces ?? null,
+
     /** Éléments à montrer en aperçu pendant la saisie. */
-    preview: () => current?.request.preview ?? [],
+    preview() {
+      const preview = current?.request.preview ?? [];
+      return typeof preview === 'function' ? preview(area.value) : preview;
+    },
 
     /** Valide la saisie en cours (ex. clic ailleurs sur le plan). */
     commit: () => close(true),

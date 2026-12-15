@@ -8,9 +8,11 @@ import {
   isValidVent,
   legendDistance,
   nextUnitName,
+  UNIT_NAME_MAX,
   unitDistance,
   VentType,
 } from './model.js';
+import { renameEdit } from '../../core/tools/rename.js';
 import { renderDiffuser, renderDuct, renderLegend, renderUnit } from './render.js';
 
 /**
@@ -46,6 +48,8 @@ export const ventilationElementTypes = [
       const match = /^([A-Za-z0-9]+)-\d+$/.exec(e.name);
       return match ? { name: nextUnitName(doc, match[1]) } : {};
     },
+    // Double-clic (Sélection) : renuméroter l'unité (UTA-2…).
+    edit: renameEdit('name', 'Nom de l’unité', UNIT_NAME_MAX),
     snapPoints: (e) => [e.at],
     render: renderUnit,
   },
