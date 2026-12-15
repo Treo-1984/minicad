@@ -5,3 +5,6 @@ dist/
 # Configuration propre au poste (mot de passe de connexion…) : jamais sur GitHub.
 .env.local
 .env.*.local
+
+# Lien local vers le projet Vercel.
+.vercel
