@@ -217,7 +217,7 @@ describe('outils', () => {
   };
 
   it('ajoute un onglet Contrôle après Architecture et Ventilation', () => {
-    expect(getDomains().map((d) => d.id)).toEqual(['architecture', 'ventilation', 'controle']);
+    expect(getDomains().map((d) => d.id)).toEqual(['architecture', 'ventilation', 'controle', 'annotation']);
     expect(domainOfTool('vav')).toBe('controle');
   });
 

@@ -36,11 +36,13 @@ src/
                         annulation, sélection, sauvegarde locale
     io/                 fichiers .minicad : format, ouverture, enregistrement
     tools/              registre des domaines et outils, gomme
-    ui/                 onglets et barre d'options (ruban), menu Fichier
+    ui/                 onglets et barre d'options (ruban), menu Fichier,
+                        éditeur de texte posé sur le plan
     view/               transformation de vue, rendu de la grille et du plan
   domains/
     index.js            liste des domaines (ordre des onglets)
     architecture/       murs, portes, fenêtres, lignes : éléments et outils
+    annotation/         texte libre, annotations fléchées, blocs de notes
   main.js               assemble le noyau, les domaines et l'interface
 ```
 
@@ -70,10 +72,13 @@ doublon au démarrage.
 | Touche | Action |
 | --- | --- |
 | M / P / F / L | Mur, Porte, Fenêtre, Ligne (onglet Architecture) |
+| X / N / Q | Texte, Annotation fléchée, Notes (onglet Annotations) |
 | G | Gomme (tous les onglets) |
 | Maj (maintenue) | Segment horizontal ou vertical |
 | Échap ou clic droit | Terminer la suite de segments |
-| R | Inverser la charnière (outil Porte) |
+| R | Inverser la charnière (outil Porte) ; pivoter (outil Texte) |
+| Entrée / Maj+Entrée | Valider le texte / passer à la ligne (pendant la saisie) |
+| Échap (pendant la saisie) | Annuler le texte |
 | Ctrl+Z / Ctrl+Y | Annuler / Rétablir |
 | Ctrl+O | Ouvrir un plan |
 | Ctrl+S / Ctrl+Maj+S | Enregistrer / Enregistrer sous |

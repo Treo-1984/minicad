@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest';
+import { createDocument } from '../../core/model/document.js';
+import { getElementType, registerElementType } from '../../core/model/elementTypes.js';
+import { serializePlan, parsePlan } from '../../core/io/planFile.js';
+import { defaultOptions } from '../../core/tools/registry.js';
+import { annotationElementTypes } from './elements.js';
+import {
+  addLeader,
+  addNotes,
+  addText,
+  annotationAt,
+  AnnotType,
+  cleanText,
+  leaderLayout,
+  numberedNotes,
+  textDistance,
+} from './model.js';
+import { annotationTools } from './tools.js';
+
+// Les types doivent être connus du noyau pour relire un fichier.
+annotationElementTypes.forEach((t) => {
+  if (!getElementType(t.type)) registerElementType(t);
+});
+
+const toolById = (id) => annotationTools.find((t) => t.id === id);
+
+/**
+ * Simule l'application : un plan, un outil, des clics, et un éditeur de
+ * texte dont on choisit la réponse (type).
+ */
+function harness(toolId, doc = createDocument()) {
+  const tool = toolById(toolId);
+  const h = {
+    doc,
+    session: {},
+    options: defaultOptions(tool),
+    /** Dernière demande faite à l'éditeur, et sa suite. */
+    editor: null,
+    ctx(point) {
+      return {
+        doc: h.doc,
+        input: { raw: point, point, onEndpoint: false, spacing: { minor: 1, major: 10 } },
+        tolerance: 50,
+        options: h.options,
+        session: h.session,
+        commit: (next) => {
+          h.doc = next;
+        },
+        editText: (request, done) => {
+          h.editor = { request, done };
+        },
+      };
+    },
+    click(x, y) {
+      tool.click(h.ctx({ x, y }));
+    },
+    /** Répond à l'éditeur ouvert (null : Échap). */
+    type(text) {
+      const next = h.editor.done(text, h.doc);
+      h.editor = null;
+      if (next) h.doc = next;
+    },
+  };
+  return h;
+}
+
+describe('cleanText', () => {
+  it('retire les lignes vides autour et les espaces de fin de ligne', () => {
+    expect(cleanText('\n\n  Ligne 1  \r\nLigne 2\t\n\n')).toBe('  Ligne 1\nLigne 2');
+  });
+
+  it('retourne une chaîne vide pour un texte blanc ou invalide', () => {
+    expect(cleanText('   \n  ')).toBe('');
+    expect(cleanText(42)).toBe('');
+  });
+});
+
+describe('numberedNotes', () => {
+  it('numérote les notes et garde les lignes vides', () => {
+    expect(numberedNotes('Isoler les gaines\n\nVérifier le VAV')).toEqual([
+      '1. Isoler les gaines',
+      '',
+      '2. Vérifier le VAV',
+    ]);
+  });
+});
+
+describe('création', () => {
+  it('ignore un texte vide', () => {
+    const doc = createDocument();
+    expect(addText(doc, { at: { x: 0, y: 0 }, text: '  ', size: 100 })).toBe(doc);
+    expect(addLeader(doc, { tip: { x: 0, y: 0 }, at: { x: 1, y: 1 }, text: '', size: 100 })).toBe(doc);
+    expect(addNotes(doc, { at: { x: 0, y: 0 }, title: 'NOTES', text: '\n', size: 100 })).toBe(doc);
+  });
+
+  it('corrige un alignement ou une rotation invalide', () => {
+    const doc = addText(createDocument(), {
+      at: { x: 0, y: 0 },
+      text: 'A',
+      size: 100,
+      align: 'diagonal',
+      rotation: 45,
+    });
+    expect(doc.elements[0]).toMatchObject({ align: 'start', rotation: 0, bold: false });
+  });
+});
+
+describe('sélection', () => {
+  const doc = addText(createDocument(), { at: { x: 0, y: 0 }, text: 'Bonjour', size: 100 });
+  const text = doc.elements[0];
+
+  it('trouve un texte en cliquant dessus', () => {
+    expect(textDistance(text, { x: 200, y: 50 })).toBe(0);
+    expect(annotationAt(doc, { x: 200, y: 50 }, 10)?.id).toBe(text.id);
+  });
+
+  it('suit l’alignement à droite', () => {
+    const right = { ...text, align: 'end' };
+    expect(textDistance(right, { x: -200, y: 50 })).toBe(0);
+    expect(textDistance(right, { x: 200, y: 50 })).toBeGreaterThan(0);
+  });
+
+  it('suit la rotation', () => {
+    const turned = { ...text, rotation: 90 };
+    expect(textDistance(turned, { x: -50, y: 200 })).toBe(0);
+    expect(textDistance(turned, { x: 200, y: 50 })).toBeGreaterThan(0);
+  });
+
+  it('ignore les points éloignés', () => {
+    expect(annotationAt(doc, { x: 5000, y: 5000 }, 10)).toBeNull();
+  });
+});
+
+describe('annotation fléchée', () => {
+  it('place le texte du côté opposé à la flèche', () => {
+    const base = { tip: { x: 0, y: 0 }, text: 'Volet', size: 100 };
+    expect(leaderLayout({ ...base, at: { x: 1000, y: -500 } }).align).toBe('start');
+    expect(leaderLayout({ ...base, at: { x: -1000, y: -500 } }).align).toBe('end');
+  });
+});
+
+describe('outil Texte', () => {
+  it('écrit un texte à l’endroit cliqué, avec les options', () => {
+    const h = harness('text');
+    h.options.align = 'middle';
+    h.options.weight = 'bold';
+    h.click(100, 200);
+    expect(h.editor.request).toMatchObject({ at: { x: 100, y: 200 }, align: 'middle', bold: true });
+    h.type('Salle mécanique\nNiveau 2');
+    expect(h.doc.elements[0]).toMatchObject({
+      type: AnnotType.TEXT,
+      at: { x: 100, y: 200 },
+      text: 'Salle mécanique\nNiveau 2',
+      align: 'middle',
+      bold: true,
+    });
+  });
+
+  it('n’ajoute rien si la saisie est annulée', () => {
+    const h = harness('text');
+    h.click(0, 0);
+    h.type(null);
+    expect(h.doc.elements).toHaveLength(0);
+  });
+
+  it('modifie un texte existant en cliquant dessus', () => {
+    const h = harness('text');
+    h.click(0, 0);
+    h.type('Avant');
+    h.click(50, 50);
+    expect(h.editor.request.value).toBe('Avant');
+    h.type('Après');
+    expect(h.doc.elements).toHaveLength(1);
+    expect(h.doc.elements[0].text).toBe('Après');
+  });
+
+  it('supprime un texte vidé', () => {
+    const h = harness('text');
+    h.click(0, 0);
+    h.type('À effacer');
+    h.click(50, 50);
+    h.type('');
+    expect(h.doc.elements).toHaveLength(0);
+  });
+});
+
+describe('outil Annotation', () => {
+  it('pose la flèche puis le texte', () => {
+    const h = harness('leader');
+    h.click(0, 0);
+    expect(h.editor).toBeNull();
+    h.click(1500, -1000);
+    expect(h.session.tip).toBeNull();
+    h.type('Registre coupe-feu');
+    expect(h.doc.elements[0]).toMatchObject({
+      type: AnnotType.LEADER,
+      tip: { x: 0, y: 0 },
+      at: { x: 1500, y: -1000 },
+      text: 'Registre coupe-feu',
+    });
+  });
+
+  it('montre un aperçu de la flèche en cours', () => {
+    const h = harness('leader');
+    h.click(0, 0);
+    const preview = toolById('leader').preview(h.ctx({ x: 800, y: 300 }));
+    expect(preview.elements[0]).toMatchObject({ type: AnnotType.LEADER, tip: { x: 0, y: 0 } });
+  });
+});
+
+describe('outil Notes', () => {
+  it('pose un bloc de notes avec son titre', () => {
+    const h = harness('notes');
+    h.click(0, 0);
+    h.type('Isoler les gaines\nVérifier les VAV');
+    expect(h.doc.elements[0]).toMatchObject({
+      type: AnnotType.NOTES,
+      title: 'NOTES',
+      text: 'Isoler les gaines\nVérifier les VAV',
+    });
+  });
+});
+
+describe('fichier', () => {
+  it('conserve les annotations à l’enregistrement et à la relecture', () => {
+    let doc = createDocument();
+    doc = addText(doc, { at: { x: 1, y: 2 }, text: 'A\nB', size: 100, align: 'end', rotation: 90, bold: true });
+    doc = addLeader(doc, { tip: { x: 0, y: 0 }, at: { x: 10, y: 10 }, text: 'C', size: 50 });
+    doc = addNotes(doc, { at: { x: 0, y: 0 }, title: 'NOTES', text: 'D', size: 80 });
+    const { doc: read, skipped } = parsePlan(serializePlan(doc));
+    expect(skipped).toBe(0);
+    expect(read.elements).toEqual(doc.elements);
+  });
+});
