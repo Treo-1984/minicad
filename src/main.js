@@ -38,6 +38,8 @@ import {
 import { createDropdownMenu } from './core/ui/menu.js';
 import { createRibbon, nextValue } from './core/ui/ribbon.js';
 import { createTitleBlock } from './core/ui/titleBlock.js';
+import { renderPrintSheet } from './core/print/printSheet.js';
+import { chooseScale, fits, formatDate, SCALES } from './core/print/sheet.js';
 import { formatLength, UnitSystem } from './core/units/units.js';
 import { createGridRenderer } from './core/view/gridRenderer.js';
 import { buildPlanNodes, createPlanRenderer, viewportTransform } from './core/view/planRenderer.js';
@@ -371,11 +373,79 @@ function savePlan(saveAs) {
   });
 }
 
+// --- Impression : feuille 11×17 à l'échelle ----------------------------------
+
+const printDialog = document.getElementById('print-dialog');
+const printScale = document.getElementById('print-scale');
+const printNote = document.getElementById('print-note');
+const printSheet = document.getElementById('print-sheet');
+const AUTO_SCALE = 'auto';
+
+/** Étendue du plan dessiné (mm réels), textes compris ; null si le plan est vide. */
+function planBounds() {
+  if (currentDoc().elements.length === 0) return null;
+  const box = document.getElementById('layer-content').getBBox();
+  return box.width > 0 || box.height > 0 ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
+}
+
+/** Échelle choisie dans la fenêtre d'impression. */
+function selectedScale(bounds) {
+  const auto = chooseScale(bounds, state.unitSystem);
+  if (printScale.value === AUTO_SCALE) return auto;
+  const ratio = Number(printScale.value);
+  const scale = SCALES[state.unitSystem].find((s) => s.ratio === ratio) ?? auto;
+  return { ...scale, fits: fits(bounds, scale.ratio) };
+}
+
+function updatePrintNote(bounds) {
+  const scale = selectedScale(bounds);
+  printNote.textContent = scale.fits
+    ? `Le plan entre sur la feuille au ${scale.label}.`
+    : `Attention : au ${scale.label}, le plan dépasse la feuille ; ce qui dépasse sera coupé.`;
+  printNote.classList.toggle('is-warning', !scale.fits);
+}
+
+function openPrintDialog() {
+  if (state.busy || printDialog.open) return;
+  const bounds = planBounds();
+  if (!bounds) {
+    window.alert('Le plan est vide : rien à imprimer.');
+    return;
+  }
+  const auto = chooseScale(bounds, state.unitSystem);
+  const options = [
+    new Option(`Automatique (${auto.label})`, AUTO_SCALE),
+    ...SCALES[state.unitSystem].map((s) => new Option(s.label, String(s.ratio))),
+  ];
+  printScale.replaceChildren(...options);
+  printScale.value = AUTO_SCALE;
+  printScale.onchange = () => updatePrintNote(bounds);
+  updatePrintNote(bounds);
+
+  // Réagit au bouton lui-même (et non à la fermeture de la fenêtre, dont
+  // l'événement peut attendre la prochaine image à l'écran).
+  printDialog.querySelector('form').onsubmit = (event) => {
+    if (event.submitter?.value !== 'print') return;
+    renderPrintSheet(printSheet, {
+      doc: currentDoc(),
+      bounds,
+      scale: selectedScale(bounds),
+      date: formatDate(new Date()),
+    });
+    // Laisse le navigateur fermer la fenêtre avant d'ouvrir l'impression.
+    setTimeout(() => window.print(), 50);
+  };
+  printDialog.showModal();
+}
+
+window.addEventListener('afterprint', () => printSheet.replaceChildren());
+
 const FILE_ACTIONS = {
   new: newPlan,
   open: openPlan,
   save: () => savePlan(false),
   'save-as': () => savePlan(true),
+  print: openPrintDialog,
 };
 
 createDropdownMenu(
@@ -587,6 +657,9 @@ window.addEventListener('keydown', (event) => {
     } else if (key === 'o') {
       event.preventDefault();
       openPlan();
+    } else if (key === 'p') {
+      event.preventDefault(); // sinon le navigateur imprime l'écran tel quel
+      openPrintDialog();
     }
     return;
   }

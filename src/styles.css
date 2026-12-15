@@ -573,6 +573,122 @@ button:hover {
   font: inherit;
 }
 
+/* Fenêtre d'impression */
+.print-dialog {
+  width: min(24rem, calc(100% - 2rem));
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(31 41 51 / 15%);
+}
+
+.print-dialog::backdrop {
+  background: rgb(31 41 51 / 35%);
+}
+
+.print-dialog__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.print-dialog__title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.print-dialog__paper,
+.print-dialog__help {
+  margin: 0;
+  color: var(--muted);
+}
+
+.print-dialog__note {
+  margin: 0;
+}
+
+.print-dialog__note.is-warning {
+  color: var(--danger);
+}
+
+.print-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.print-dialog .is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Feuille d'impression : invisible à l'écran, seule chose imprimée. */
+.print-sheet {
+  display: none;
+}
+
+.sheet__frame,
+.sheet__title-frame {
+  fill: none;
+  stroke: #000;
+  stroke-width: 1.5;
+}
+
+.sheet__title-frame {
+  fill: #fff;
+}
+
+.sheet__rule {
+  stroke: #000;
+  stroke-width: 0.75;
+}
+
+.sheet__label {
+  fill: #555;
+}
+
+.sheet__value {
+  fill: #000;
+}
+
+.sheet__value--project {
+  font-weight: 700;
+}
+
+@page {
+  size: 17in 11in;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    display: block;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    background: #fff;
+  }
+
+  body > :not(.print-sheet) {
+    display: none !important;
+  }
+
+  .print-sheet {
+    display: block;
+  }
+
+  .sheet {
+    display: block;
+    width: 17in;
+    height: 11in;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
 .preview {
   opacity: 0.55;
   pointer-events: none;

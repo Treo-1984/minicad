@@ -52,6 +52,9 @@
             <button type="button" role="menuitem" data-action="save-as">
               Enregistrer sous… <kbd>Ctrl+Maj+S</kbd>
             </button>
+            <button type="button" role="menuitem" data-action="print">
+              Imprimer / PDF… <kbd>Ctrl+P</kbd>
+            </button>
           </div>
         </div>
 
@@ -105,6 +108,27 @@
       <span>Grille : <output id="status-grid">—</output></span>
       <span class="statusbar__hint" id="status-hint"></span>
     </footer>
+
+    <dialog class="print-dialog" id="print-dialog" aria-labelledby="print-title">
+      <form method="dialog" class="print-dialog__form">
+        <h2 class="print-dialog__title" id="print-title">Imprimer / PDF</h2>
+        <p class="print-dialog__paper">Feuille 11×17 (tabloïd), paysage</p>
+        <label class="field">
+          Échelle
+          <select id="print-scale"></select>
+        </label>
+        <p class="print-dialog__note" id="print-note" role="status"></p>
+        <p class="print-dialog__help">
+          Pour un PDF, choisir « Enregistrer au format PDF » comme imprimante.
+        </p>
+        <div class="print-dialog__actions">
+          <button type="submit" value="cancel">Annuler</button>
+          <button type="submit" value="print" class="is-primary">Imprimer…</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="print-sheet" id="print-sheet" aria-hidden="true"></div>
 
     <script type="module" src="/src/main.js"></script>
   </body>
