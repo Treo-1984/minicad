@@ -1,0 +1,69 @@
+/**
+ * Dessin des annotations (SVG, coordonnées monde en mm).
+ *
+ * Chaque ligne est centrée verticalement dans sa « case » d'interligne, ce
+ * qui garde le dessin en accord avec le cadre estimé dans model.js (sélection
+ * à la gomme, éditeur de texte).
+ */
+
+import { NON_SCALING, svgElement, svgLine, svgPoints } from '../../core/view/svg.js';
+import { LINE_HEIGHT, leaderLayout, notesLayout, textLines } from './model.js';
+
+/**
+ * Bloc de lignes : la première ligne occupe [top, top + interligne].
+ * @param {string[]} lines
+ */
+function textBlock(className, lines, x, top, size, align, extra = {}) {
+  const node = svgElement('text', {
+    class: className,
+    x,
+    'font-size': size,
+    'text-anchor': align,
+    'dominant-baseline': 'central',
+    'stroke-width': size * 0.25, // halo blanc qui coupe les traits sous le texte
+    ...extra,
+  });
+  lines.forEach((line, i) => {
+    const tspan = svgElement('tspan', { x, y: top + size * LINE_HEIGHT * (i + 0.5) });
+    // Une ligne vide garde sa hauteur grâce à une espace insécable.
+    tspan.textContent = line === '' ? ' ' : line;
+    node.append(tspan);
+  });
+  return node;
+}
+
+export function renderText(e) {
+  const g = svgElement('g', { class: 'annot annot-text' });
+  if (e.rotation) g.setAttribute('transform', `rotate(${e.rotation} ${e.at.x} ${e.at.y})`);
+  const extra = e.bold ? { 'font-weight': 700 } : {};
+  g.append(textBlock('annot__text', textLines(e.text), e.at.x, e.at.y, e.size, e.align, extra));
+  return g;
+}
+
+export function renderLeader(e) {
+  const layout = leaderLayout(e);
+  const g = svgElement('g', { class: 'annot annot-leader' });
+  g.append(
+    svgLine('annot__line', e.tip, e.at),
+    svgLine('annot__line', e.at, layout.landingEnd),
+    svgElement('polygon', { class: 'annot__arrow', points: svgPoints(layout.arrow) }),
+    textBlock('annot__text', textLines(e.text), layout.textAt.x, layout.textAt.y, e.size, layout.align),
+  );
+  return g;
+}
+
+export function renderNotes(e) {
+  const { padding, titleHeight, lines, width, height } = notesLayout(e);
+  const g = svgElement('g', { class: 'annot annot-notes', transform: `translate(${e.at.x} ${e.at.y})` });
+  g.append(svgElement('rect', { class: 'annot__frame', x: 0, y: 0, width, height, ...NON_SCALING }));
+  if (e.title) {
+    const titleSize = e.size * 1.25;
+    g.append(
+      textBlock('annot__text annot__title', [e.title], padding, padding * 0.6, titleSize, 'start', {
+        'font-weight': 700,
+      }),
+    );
+  }
+  g.append(textBlock('annot__text', lines, padding, padding * 0.6 + titleHeight, e.size, 'start'));
+  return g;
+}

@@ -1,0 +1,239 @@
+/**
+ * Outils de l'onglet Annotations : Texte, Annotation (fléchée) et Notes.
+ *
+ * Le texte se tape directement sur le plan, dans un éditeur posé à l'endroit
+ * cliqué (ctx.editText) : Entrée valide, Maj+Entrée ajoute une ligne, Échap
+ * annule.
+ *
+ * Avec n'importe lequel de ces outils, cliquer sur une annotation existante
+ * permet d'en modifier le texte ; l'effacer en entier supprime l'annotation.
+ */
+
+import { removeElement, updateElement } from '../../core/model/document.js';
+import { MM_PER_INCH } from '../../core/units/units.js';
+import {
+  addLeader,
+  addNotes,
+  addText,
+  ALIGNS,
+  annotationAt,
+  AnnotType,
+  cleanText,
+  DEFAULT_NOTES_TITLE,
+  leaderLayout,
+  notesLayout,
+  ROTATIONS,
+  TITLE_MAX,
+} from './model.js';
+
+const inches = (n) => n * MM_PER_INCH;
+
+/** Hauteurs de texte proposées (à l'échelle du plan). */
+export const TEXT_SIZES = [2, 3, 4, 6, 8, 12, 18, 24].map(inches);
+const DEFAULT_SIZE = inches(6);
+
+const EDIT_HINT = 'cliquer sur une annotation pour la modifier';
+
+const SIZE_OPTION = { kind: 'length', id: 'size', label: 'Hauteur', values: TEXT_SIZES, default: DEFAULT_SIZE };
+
+/**
+ * Ouvre l'éditeur sur le texte d'une annotation existante. Un texte vidé
+ * supprime l'annotation.
+ */
+function editExisting(ctx, element) {
+  const request = { value: element.text, size: element.size };
+  if (element.type === AnnotType.TEXT) {
+    Object.assign(request, { at: element.at, align: element.align, bold: element.bold });
+  } else if (element.type === AnnotType.LEADER) {
+    const layout = leaderLayout(element);
+    Object.assign(request, { at: layout.textAt, align: layout.align });
+  } else {
+    const { padding, titleHeight } = notesLayout(element);
+    Object.assign(request, {
+      at: { x: element.at.x + padding, y: element.at.y + padding * 0.6 + titleHeight },
+      align: 'start',
+      placeholder: 'Une note par ligne',
+    });
+  }
+  ctx.editText?.(request, (text, doc) => {
+    if (text === null) return null;
+    const clean = cleanText(text);
+    return clean ? updateElement(doc, element.id, { text: clean }) : removeElement(doc, element.id);
+  });
+}
+
+/**
+ * Si aucune action n'est en cours et que le clic tombe sur une annotation,
+ * l'ouvre pour modification. @returns {boolean} le clic a été utilisé
+ */
+function tryEdit(ctx, busy) {
+  if (busy) return false;
+  const existing = annotationAt(ctx.doc, ctx.input.raw, ctx.tolerance);
+  if (!existing) return false;
+  editExisting(ctx, existing);
+  return true;
+}
+
+/** Annotation que l'on modifierait en cliquant ici (mise en évidence). */
+const hovered = ({ doc, input, tolerance }) => annotationAt(doc, input.raw, tolerance)?.id ?? null;
+
+const textTool = {
+  id: 'text',
+  label: 'Texte',
+  key: 'KeyX',
+  keyLabel: 'X',
+  hint: `Cliquer pour écrire · Entrée : valider · Maj+Entrée : nouvelle ligne · ${EDIT_HINT}`,
+  snaps: true,
+  options: [
+    SIZE_OPTION,
+    {
+      kind: 'choice',
+      id: 'align',
+      label: 'Alignement',
+      choices: Object.entries(ALIGNS).map(([value, a]) => ({ value, label: a.label })),
+      default: 'start',
+    },
+    {
+      kind: 'choice',
+      id: 'weight',
+      label: 'Style',
+      choices: [
+        { value: 'normal', label: 'Normal' },
+        { value: 'bold', label: 'Gras' },
+      ],
+      default: 'normal',
+    },
+    { kind: 'cycle', id: 'rotation', label: 'Pivoter', values: ROTATIONS, default: 0, key: 'KeyR', keyLabel: 'R' },
+  ],
+
+  highlight: hovered,
+
+  click(ctx) {
+    if (tryEdit(ctx, false)) return;
+    const { input, options } = ctx;
+    const fields = {
+      at: input.point,
+      size: options.size,
+      align: options.align,
+      rotation: options.rotation,
+      bold: options.weight === 'bold',
+    };
+    ctx.editText?.({ ...fields, value: '', placeholder: 'Texte' }, (text, doc) =>
+      text === null ? null : addText(doc, { ...fields, text }),
+    );
+  },
+
+  preview({ doc, input, options, tolerance }) {
+    if (annotationAt(doc, input.raw, tolerance)) return null;
+    return {
+      elements: [
+        {
+          type: AnnotType.TEXT,
+          at: input.point,
+          text: 'Texte',
+          size: options.size,
+          align: options.align,
+          rotation: options.rotation,
+          bold: options.weight === 'bold',
+        },
+      ],
+    };
+  },
+};
+
+/** Annotation fléchée : pointe de la flèche, puis emplacement du texte. */
+const leaderTool = {
+  id: 'leader',
+  label: 'Annotation',
+  key: 'KeyN',
+  keyLabel: 'N',
+  hint: `Cliquer l'objet à pointer, puis l'emplacement du texte · Maj : orthogonal · ${EDIT_HINT}`,
+  snaps: true,
+  options: [SIZE_OPTION],
+  anchor: (session) => session.tip ?? null,
+
+  highlight: (ctx) => (ctx.session.tip ? null : hovered(ctx)),
+
+  click(ctx) {
+    const { input, options, session } = ctx;
+    if (tryEdit(ctx, Boolean(session.tip))) return;
+    if (!session.tip) {
+      session.tip = input.point;
+      return;
+    }
+    const fields = { tip: session.tip, at: input.point, size: options.size };
+    session.tip = null;
+    const layout = leaderLayout({ ...fields, text: ' ' });
+    ctx.editText?.(
+      {
+        at: layout.textAt,
+        size: options.size,
+        align: layout.align,
+        value: '',
+        placeholder: 'Annotation',
+        preview: [{ type: AnnotType.LEADER, ...fields, text: ' ' }],
+      },
+      (text, doc) => (text === null ? null : addLeader(doc, { ...fields, text })),
+    );
+  },
+
+  preview({ input, options, session }) {
+    if (!session.tip) return null;
+    return {
+      elements: [{ type: AnnotType.LEADER, tip: session.tip, at: input.point, text: '…', size: options.size }],
+    };
+  },
+};
+
+/** Bloc de notes générales : cadre, titre et notes numérotées. */
+const notesTool = {
+  id: 'notes',
+  label: 'Notes',
+  key: 'KeyQ',
+  keyLabel: 'Q',
+  hint: `Cliquer le coin du bloc · une note par ligne (Maj+Entrée) · Entrée : valider · ${EDIT_HINT}`,
+  snaps: true,
+  options: [
+    SIZE_OPTION,
+    {
+      kind: 'text',
+      id: 'title',
+      label: 'Titre',
+      default: DEFAULT_NOTES_TITLE,
+      placeholder: DEFAULT_NOTES_TITLE,
+      maxLength: TITLE_MAX,
+    },
+  ],
+
+  highlight: hovered,
+
+  click(ctx) {
+    if (tryEdit(ctx, false)) return;
+    const { input, options } = ctx;
+    const fields = { at: input.point, title: options.title ?? '', size: options.size };
+    const { padding, titleHeight } = notesLayout({ ...fields, text: ' ' });
+    ctx.editText?.(
+      {
+        at: { x: fields.at.x + padding, y: fields.at.y + padding * 0.6 + titleHeight },
+        size: options.size,
+        align: 'start',
+        value: '',
+        placeholder: 'Une note par ligne',
+        preview: [{ type: AnnotType.NOTES, ...fields, text: ' ' }],
+      },
+      (text, doc) => (text === null ? null : addNotes(doc, { ...fields, text })),
+    );
+  },
+
+  preview({ doc, input, options, tolerance }) {
+    if (annotationAt(doc, input.raw, tolerance)) return null;
+    return {
+      elements: [
+        { type: AnnotType.NOTES, at: input.point, title: options.title ?? '', text: '…', size: options.size },
+      ],
+    };
+  },
+};
+
+/** @type {import('../../core/tools/registry.js').Tool[]} */
+export const annotationTools = [textTool, leaderTool, notesTool];

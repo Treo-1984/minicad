@@ -46,7 +46,7 @@ function driver(toolId, options = {}) {
 
 describe('onglet Ventilation', () => {
   it('s’insère entre Architecture et Contrôle', () => {
-    expect(getDomains().map((d) => d.id)).toEqual(['architecture', 'ventilation', 'controle']);
+    expect(getDomains().map((d) => d.id)).toEqual(['architecture', 'ventilation', 'controle', 'annotation']);
     expect(domainOfTool('duct-rect')).toBe('ventilation');
   });
 

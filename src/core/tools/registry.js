@@ -24,6 +24,10 @@
  * @property {(next: PlanDocument) => void} commit  enregistre une modification
  * @property {(question: string, value: string) => string | null} [ask]
  *           demande un texte à l'utilisateur (null s'il annule)
+ * @property {(request: import('../ui/textEditor.js').TextEditRequest,
+ *           done: (text: string | null, doc: PlanDocument) => PlanDocument | null) => void} [editText]
+ *           ouvre un éditeur de texte sur le plan ; done reçoit le texte
+ *           (null si annulé) et retourne le plan modifié (ou null)
  *
  * @typedef {object} LengthOption   liste de longueurs (affichées dans l'unité choisie)
  * @property {'length'} kind

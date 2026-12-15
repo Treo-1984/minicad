@@ -37,6 +37,7 @@ import {
 } from './core/tools/registry.js';
 import { createDropdownMenu } from './core/ui/menu.js';
 import { createRibbon, nextValue } from './core/ui/ribbon.js';
+import { createTextEditor } from './core/ui/textEditor.js';
 import { createTitleBlock } from './core/ui/titleBlock.js';
 import { renderPrintSheet } from './core/print/printSheet.js';
 import { chooseScale, fits, formatDate, SCALES } from './core/print/sheet.js';
@@ -184,7 +185,27 @@ function toolContext() {
     session: state.toolSession,
     commit: applyChange,
     ask: (question, value) => window.prompt(question, value),
+    editText,
   };
+}
+
+// --- Saisie de texte sur le plan -------------------------------------------
+
+const textEditor = createTextEditor(document.querySelector('.drawing'));
+
+/**
+ * Ouvre l'éditeur de texte pour un outil. À la fermeture, l'outil reçoit le
+ * texte (null si annulé) et le plan tel qu'il est alors ; il retourne le
+ * plan modifié, ou null pour ne rien changer.
+ * @param {import('./core/ui/textEditor.js').TextEditRequest} request
+ * @param {(text: string | null, doc: object) => object | null} done
+ */
+function editText(request, done) {
+  textEditor.open(request, (text) => {
+    const next = done(text, currentDoc());
+    if (next) applyChange(next);
+    requestRender();
+  });
 }
 
 // --- Modifications du plan -------------------------------------------------
@@ -496,8 +517,10 @@ function drawSnapMarker(tool, input) {
 
 /** Aperçu de ce qu'un clic ajouterait, et cote du segment en cours. */
 function drawPreview(tool, ctx) {
-  const preview = ctx ? tool.preview?.(ctx) : null;
-  const elements = preview?.elements ?? [];
+  // Pendant la saisie d'un texte, l'aperçu est celui de l'élément en cours.
+  const editing = textEditor.isOpen();
+  const preview = ctx && !editing ? tool.preview?.(ctx) : null;
+  const elements = editing ? textEditor.preview() : (preview?.elements ?? []);
   const docFind = elementFinder(currentDoc().elements);
 
   previewLayer.setAttribute('transform', viewportTransform(state.viewport));
@@ -525,6 +548,7 @@ function render() {
 
   renderGrid(viewport, spacing, size.width, size.height);
   plan.setViewport(viewport);
+  textEditor.setViewport(viewport);
   if (doc !== renderedDoc) {
     plan.render(doc);
     titleBlock.update(doc.info);
@@ -587,6 +611,13 @@ svg.addEventListener('pointerdown', (event) => {
     return;
   }
 
+  // Un clic sur le plan pendant la saisie d'un texte la valide, sans plus.
+  if (textEditor.isOpen()) {
+    event.preventDefault();
+    textEditor.commit();
+    return;
+  }
+
   if (event.button === 2) {
     resetToolSession();
   } else if (event.button === 0) {
@@ -594,6 +625,11 @@ svg.addEventListener('pointerdown', (event) => {
     if (ctx) currentTool().click(ctx);
     requestRender();
   }
+});
+
+// Le clic qui vient d'ouvrir l'éditeur de texte ne doit pas lui retirer le focus.
+svg.addEventListener('mousedown', (event) => {
+  if (textEditor.isOpen()) event.preventDefault();
 });
 
 svg.addEventListener('contextmenu', (event) => event.preventDefault());

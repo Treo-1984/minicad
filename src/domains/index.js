@@ -7,3 +7,4 @@
 import './architecture/index.js';
 import './ventilation/index.js';
 import './controle/index.js';
+import './annotation/index.js';
