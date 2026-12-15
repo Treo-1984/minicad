@@ -1,0 +1,212 @@
+import { describe, expect, it } from 'vitest';
+import { parsePlan, serializePlan } from '../../core/io/planFile.js';
+import { createDocument } from '../../core/model/document.js';
+import { hitTest } from '../../core/model/hitTest.js';
+import { defaultOptions, domainOfTool, findTool, getDomains } from '../../core/tools/registry.js';
+import '../index.js';
+import {
+  addDuct,
+  addUnit,
+  branchPoint,
+  cleanPoints,
+  ductEndingAt,
+  ductLabel,
+  ductOutline,
+  nextUnitName,
+  VentType,
+} from './model.js';
+
+const p = (x, y) => ({ x, y });
+const IN = 25.4;
+const rect = { shape: 'rect', width: 24 * IN, height: 12 * IN, status: 'new' };
+const round = { shape: 'round', width: 10 * IN, status: 'existing' };
+
+/** Contexte d'outil minimal ; `doc` suit les modifications enregistrées. */
+function driver(toolId, options = {}) {
+  const tool = findTool(toolId);
+  const state = { doc: createDocument(), session: {}, answers: [] };
+  const ctx = (point) => ({
+    doc: state.doc,
+    input: { raw: point, point, onEndpoint: false, spacing: { minor: 100, major: 1000 } },
+    tolerance: 20,
+    options: { ...defaultOptions(tool), ...options },
+    session: state.session,
+    commit: (next) => {
+      state.doc = next;
+    },
+    ask: () => state.answers.shift() ?? null,
+  });
+  return {
+    state,
+    tool,
+    click: (point) => tool.click(ctx(point)),
+    preview: (point) => tool.preview(ctx(point)),
+  };
+}
+
+describe('onglet Ventilation', () => {
+  it('s’insère entre Architecture et Contrôle', () => {
+    expect(getDomains().map((d) => d.id)).toEqual(['architecture', 'ventilation', 'controle']);
+    expect(domainOfTool('duct-rect')).toBe('ventilation');
+  });
+
+  it('propose le statut Nouveau par défaut sur chaque outil qui dessine', () => {
+    for (const id of ['duct-rect', 'duct-round', 'air-unit']) {
+      expect(defaultOptions(findTool(id)).status).toBe('new');
+    }
+  });
+});
+
+describe('gaines', () => {
+  it('fusionne les points alignés et retire les doublons', () => {
+    expect(cleanPoints([p(0, 0), p(0, 0), p(1000, 0), p(2000, 0), p(2000, 500)])).toEqual([
+      p(0, 0),
+      p(2000, 0),
+      p(2000, 500),
+    ]);
+  });
+
+  it('inscrit la taille en pouces', () => {
+    expect(ductLabel(rect)).toBe('24×12');
+    expect(ductLabel(round)).toBe('Ø10');
+  });
+
+  it('dessine un coude rectangulaire en onglet, avec des aubes', () => {
+    const doc = addDuct(createDocument(), [p(0, 0), p(2000, 0), p(2000, 2000)], rect);
+    const outline = ductOutline(doc.elements[0]);
+    // Demi-largeur 304,8 mm. Paroi intérieure (côté du virage) : coin en (2000 - h, h).
+    expect(outline.walls[0]).toBe('M0 304.8L1695.2 304.8L1695.2 2000');
+    expect(outline.walls[1]).toBe('M0 -304.8L2304.8 -304.8L2304.8 2000');
+    expect(outline.vanes).toHaveLength(3);
+  });
+
+  it('dessine un coude rond à rayon, sans aubes', () => {
+    const doc = addDuct(createDocument(), [p(0, 0), p(3000, 0), p(3000, 3000)], round);
+    const outline = ductOutline(doc.elements[0]);
+    expect(outline.walls[0]).toContain('Q');
+    expect(outline.vanes).toHaveLength(0);
+  });
+
+  it('garde l’inscription lisible (jamais à l’envers)', () => {
+    const doc = addDuct(createDocument(), [p(2000, 0), p(0, 0)], rect);
+    expect(ductOutline(doc.elements[0]).label.angle).toBe(0);
+  });
+
+  it('raccorde une branche sur la paroi de la gaine principale', () => {
+    const doc = addDuct(createDocument(), [p(0, 0), p(4000, 0)], rect);
+    expect(branchPoint(doc, p(2000, 0), p(2000, 2000))).toEqual(p(2000, 12 * IN));
+    // Dans l'axe, ou au bout de la gaine : pas d'embranchement.
+    expect(branchPoint(doc, p(2000, 0), p(3000, 0))).toBeNull();
+    expect(branchPoint(doc, p(4000, 0), p(4000, 2000))).toBeNull();
+  });
+
+  it('trace une seule gaine qui tourne, clic après clic', () => {
+    const d = driver('duct-rect');
+    d.click(p(0, 0));
+    d.click(p(2000, 0));
+    d.click(p(2000, 2000));
+    d.click(p(2000, 2000)); // même point : termine
+    expect(d.state.doc.elements).toHaveLength(1);
+    expect(d.state.doc.elements[0]).toMatchObject({
+      type: VentType.DUCT,
+      points: [p(0, 0), p(2000, 0), p(2000, 2000)],
+      shape: 'rect',
+      status: 'new',
+    });
+    expect(d.state.session.start).toBeNull();
+  });
+
+  it('commence une nouvelle gaine si la taille change en cours de route', () => {
+    const d = driver('duct-round');
+    d.click(p(0, 0));
+    d.click(p(2000, 0));
+    const tool = d.tool;
+    tool.click({
+      ...{ doc: d.state.doc, session: d.state.session, tolerance: 20 },
+      input: { raw: p(4000, 0), point: p(4000, 0), onEndpoint: false, spacing: { minor: 100 } },
+      options: { ...defaultOptions(tool), width: 6 * IN },
+      commit: (next) => {
+        d.state.doc = next;
+      },
+    });
+    expect(d.state.doc.elements.map((e) => e.width)).toEqual([10 * IN, 6 * IN]);
+  });
+
+  it('prolonge une gaine existante quand on repart de son bout', () => {
+    const d = driver('duct-rect');
+    d.state.doc = addDuct(createDocument(), [p(0, 0), p(2000, 0)], rect);
+    expect(ductEndingAt(d.state.doc, p(2000, 0), rect)).toEqual({ id: 1, end: 'end' });
+    d.click(p(2000, 0));
+    d.click(p(2000, 1500));
+    expect(d.state.doc.elements).toHaveLength(1);
+    expect(d.state.doc.elements[0].points).toEqual([p(0, 0), p(2000, 0), p(2000, 1500)]);
+  });
+
+  it('termine la branche en arrivant sur une autre gaine', () => {
+    const d = driver('duct-round', { status: 'new' });
+    d.state.doc = addDuct(createDocument(), [p(0, 0), p(4000, 0)], rect);
+    d.click(p(2000, 2000));
+    d.click(p(2000, 0));
+    const branch = d.state.doc.elements[1];
+    expect(branch.points).toEqual([p(2000, 2000), p(2000, 12 * IN)]);
+    expect(d.state.session.start).toBeNull();
+  });
+
+  it('se sélectionne par sa paroi, et passe devant un mur', () => {
+    const doc = addDuct(createDocument(), [p(0, 0), p(4000, 0)], rect);
+    expect(hitTest(doc, p(1000, 12 * IN + 5), 10)).toBe(1);
+    expect(hitTest(doc, p(1000, 12 * IN + 50), 10)).toBeNull();
+  });
+});
+
+describe('unités', () => {
+  it('se numérotent automatiquement sans nom', () => {
+    let doc = createDocument();
+    doc = addUnit(doc, { at: p(0, 0), rotation: 0, length: 1800, depth: 1200, name: '', status: 'new' });
+    doc = addUnit(doc, { at: p(0, 0), rotation: 0, length: 1800, depth: 1200, name: '  ', status: 'new' });
+    expect(doc.elements.map((e) => e.name)).toEqual(['UTA-1', 'UTA-2']);
+    expect(nextUnitName(doc)).toBe('UTA-3');
+  });
+
+  it('prend le nom saisi dans le ruban', () => {
+    const d = driver('air-unit', { name: ' UT-Toit ' });
+    d.click(p(0, 0));
+    expect(d.state.doc.elements[0]).toMatchObject({ name: 'UT-Toit', status: 'new' });
+  });
+
+  it('se renomme d’un clic dessus', () => {
+    const d = driver('air-unit', { status: 'existing' });
+    d.click(p(0, 0));
+    d.state.answers.push('UTA-Cuisine');
+    d.click(p(100, 100)); // à l'intérieur de l'unité
+    expect(d.state.doc.elements).toHaveLength(1);
+    expect(d.state.doc.elements[0]).toMatchObject({ name: 'UTA-Cuisine', status: 'existing' });
+
+    // Annuler ou laisser vide ne change rien.
+    const before = d.state.doc;
+    d.click(p(100, 100));
+    d.state.answers.push('   ');
+    d.click(p(100, 100));
+    expect(d.state.doc).toBe(before);
+  });
+});
+
+describe('fichier', () => {
+  it('relit gaines, unités et légende, et rejette un statut inconnu', () => {
+    let doc = addDuct(createDocument(), [p(0, 0), p(2000, 0), p(2000, 900)], rect);
+    doc = addDuct(doc, [p(0, 3000), p(2000, 3000)], round);
+    doc = addUnit(doc, { at: p(5000, 0), rotation: 90, length: 1800, depth: 1200, name: 'UTA-1', status: 'demolished' });
+    const legend = driver('vent-legend');
+    legend.state.doc = doc;
+    legend.click(p(-3000, 0));
+    doc = legend.state.doc;
+
+    const reread = parsePlan(serializePlan(doc));
+    expect(reread.skipped).toBe(0);
+    expect(reread.doc.elements).toEqual(doc.elements);
+
+    const broken = JSON.parse(serializePlan(doc));
+    broken.elements[0].status = 'peut-être';
+    expect(parsePlan(JSON.stringify(broken)).skipped).toBe(1);
+  });
+});

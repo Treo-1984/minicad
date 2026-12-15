@@ -34,6 +34,19 @@ export function addElement(doc, fields) {
   };
 }
 
+/**
+ * Remplace des champs d'un élément (l'id et le type ne changent pas).
+ * Retourne le même document si l'élément n'existe pas.
+ */
+export function updateElement(doc, id, fields) {
+  const index = doc.elements.findIndex((e) => e.id === id);
+  if (index < 0) return doc;
+  const elements = [...doc.elements];
+  const current = elements[index];
+  elements[index] = { ...current, ...fields, id: current.id, type: current.type };
+  return { ...doc, elements };
+}
+
 export function getElement(doc, id) {
   return doc.elements.find((e) => e.id === id) ?? null;
 }

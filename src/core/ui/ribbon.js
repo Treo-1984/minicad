@@ -112,6 +112,28 @@ export function createRibbon(parts, handlers) {
     return element('label', { class: 'field' }, [option.label, select]);
   }
 
+  /** Champ texte : la valeur est prise à la sortie du champ ou avec Entrée. */
+  function textField(option, value) {
+    const input = element('input', {
+      type: 'text',
+      class: 'field__text',
+      placeholder: option.placeholder ?? '',
+      maxlength: String(option.maxLength ?? 64),
+      spellcheck: 'false',
+    });
+    input.value = value ?? '';
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        input.blur(); // déclenche « change »
+      } else if (event.key === 'Escape') {
+        input.value = value ?? '';
+        input.blur();
+      }
+    });
+    input.addEventListener('change', () => handlers.onOptionChange(option.id, input.value));
+    return element('label', { class: 'field' }, [option.label, input]);
+  }
+
   function cycleButton(option, value) {
     const shortcut = option.keyLabel ? ` (${option.keyLabel})` : '';
     const button = element('button', { type: 'button', title: `${option.label}${shortcut}` }, [
@@ -128,6 +150,7 @@ export function createRibbon(parts, handlers) {
     const fields = (tool.options ?? []).map((option) => {
       if (option.kind === 'length') return lengthField(option, values[option.id], unitSystem);
       if (option.kind === 'choice') return choiceField(option, values[option.id]);
+      if (option.kind === 'text') return textField(option, values[option.id]);
       return cycleButton(option, values[option.id]);
     });
     parts.options.replaceChildren(

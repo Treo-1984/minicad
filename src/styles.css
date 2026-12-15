@@ -428,6 +428,95 @@ button:hover {
   fill: var(--danger);
 }
 
+/*
+ * Ventilation. Le statut choisit le type de trait (et la légende reprend
+ * les mêmes classes) : nouveau en trait plein épais, existant en trait
+ * mince gris, démantelé en tirets. Lisible aussi imprimé en noir et blanc.
+ */
+.vent {
+  --vent: var(--text);
+  --vent-width: 2;
+  --vent-dash: none;
+}
+
+.vent--existing {
+  --vent: #8a94a3;
+  --vent-width: 1;
+}
+
+.vent--demolished {
+  --vent: #5b6573;
+  --vent-width: 1.25;
+  --vent-dash: 8 5;
+}
+
+.vent .vent__wall,
+.vent .vent__body {
+  stroke: var(--vent);
+  stroke-width: var(--vent-width);
+  stroke-dasharray: var(--vent-dash);
+  stroke-linejoin: miter;
+  fill: none;
+}
+
+.vent .vent__body {
+  fill: #fff;
+}
+
+.vent .vent__vane {
+  stroke: var(--vent);
+  stroke-width: 1;
+  stroke-dasharray: var(--vent-dash);
+  fill: none;
+}
+
+.vent__label,
+.vent__name {
+  fill: var(--vent);
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 25; /* mm : halo qui coupe le trait sous le texte */
+  stroke-linejoin: round;
+}
+
+.vent__name {
+  font-weight: 600;
+}
+
+.vent-legend__frame {
+  fill: #fff;
+  stroke: var(--text);
+  stroke-width: 1;
+}
+
+.vent-legend__title {
+  fill: var(--text);
+  font-weight: 700;
+}
+
+.vent-legend__text {
+  fill: var(--text);
+}
+
+.is-hovered.vent,
+.is-hovered .vent {
+  --vent: var(--danger);
+}
+
+.is-hovered .vent-legend__frame {
+  stroke: var(--danger);
+}
+
+.field__text {
+  width: 9rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
 .preview {
   opacity: 0.55;
   pointer-events: none;

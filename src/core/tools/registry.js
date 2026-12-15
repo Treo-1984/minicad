@@ -22,6 +22,8 @@
  * @property {Record<string, unknown>} session  état de l'outil en cours
  *           d'utilisation (ex. premier point cliqué) ; vidé par Échap
  * @property {(next: PlanDocument) => void} commit  enregistre une modification
+ * @property {(question: string, value: string) => string | null} [ask]
+ *           demande un texte à l'utilisateur (null s'il annule)
  *
  * @typedef {object} LengthOption   liste de longueurs (affichées dans l'unité choisie)
  * @property {'length'} kind
@@ -46,6 +48,14 @@
  * @property {{ value: string, label: string }[]} choices
  * @property {string} default
  *
+ * @typedef {object} TextOption     texte libre (ex. nom d'une unité)
+ * @property {'text'} kind
+ * @property {string} id
+ * @property {string} label
+ * @property {string} default
+ * @property {string} [placeholder]
+ * @property {number} [maxLength]
+ *
  * @typedef {object} Tool
  * @property {string} id
  * @property {string} label
@@ -53,7 +63,7 @@
  * @property {string} keyLabel      touche affichée (ex. 'M')
  * @property {string} hint          aide affichée dans la barre d'état
  * @property {boolean} [snaps]      utilise le point accroché (et l'affiche)
- * @property {Array<LengthOption | CycleOption | ChoiceOption>} [options]
+ * @property {Array<LengthOption | CycleOption | ChoiceOption | TextOption>} [options]
  * @property {(session: object) => Point | null} [anchor]  point de départ en
  *           cours : sert à l'accrochage et au mode orthogonal
  * @property {(ctx: ToolContext) => void} click

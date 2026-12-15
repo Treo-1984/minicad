@@ -180,6 +180,7 @@ function toolContext() {
     options: optionsOf(currentTool()),
     session: state.toolSession,
     commit: applyChange,
+    ask: (question, value) => window.prompt(question, value),
   };
 }
 
