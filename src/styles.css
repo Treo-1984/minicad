@@ -507,6 +507,34 @@ button:hover {
   stroke: var(--danger);
 }
 
+/* Cartouche */
+.title-block__frame {
+  fill: #fff;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.title-block__rule {
+  stroke: var(--text);
+  stroke-width: 1;
+}
+
+.title-block__label {
+  fill: var(--muted);
+}
+
+.title-block__value {
+  fill: var(--text);
+}
+
+.title-block__value--project {
+  font-weight: 700;
+}
+
+.is-hovered .title-block__frame {
+  stroke: var(--danger);
+}
+
 .field__text {
   width: 9rem;
   padding: 0.3rem 0.4rem;
