@@ -3,7 +3,10 @@
  * personne n'est connecté dans cet onglet.
  */
 
-import { authenticate, currentUser, endSession, startSession } from './session.js';
+import { authenticate, currentUser, endSession, isLoginConfigured, startSession } from './session.js';
+
+const NOT_CONFIGURED =
+  'Connexion impossible : aucun mot de passe n’est configuré sur ce poste (VITE_LOGIN_PASSWORD dans .env.local).';
 
 const screen = document.getElementById('login');
 const form = document.getElementById('login-form');
@@ -37,6 +40,9 @@ form.addEventListener('submit', (event) => {
   event.preventDefault();
   const user = authenticate(userField.value, passwordField.value);
   if (!user) {
+    errorBox.textContent = isLoginConfigured()
+      ? 'Utilisateur ou mot de passe invalide.'
+      : NOT_CONFIGURED;
     errorBox.hidden = false;
     passwordField.value = '';
     passwordField.focus();

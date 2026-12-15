@@ -4,6 +4,11 @@
 
 ## Démarrer
 
+Le mot de passe de connexion n'est pas dans le dépôt. Avant le premier
+lancement, copier `.env.example` sous le nom `.env.local` (ignoré par Git)
+et y inscrire le mot de passe partagé (`VITE_LOGIN_PASSWORD=…`), puis
+redémarrer `npm run dev`. Sans ce fichier, personne ne peut se connecter.
+
 ```bash
 npm install
 npm run dev      # serveur de développement

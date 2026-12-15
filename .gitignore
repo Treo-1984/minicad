@@ -1,3 +1,7 @@
 node_modules/
 dist/
 .DS_Store
+
+# Configuration propre au poste (mot de passe de connexion…) : jamais sur GitHub.
+.env.local
+.env.*.local

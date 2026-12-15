@@ -3,11 +3,16 @@ import {
   authenticate,
   currentUser,
   endSession,
+  isLoginConfigured,
   normalizeUsername,
   startSession,
   USER_KEY,
   USERS,
 } from './session.js';
+
+// Mot de passe de test : le vrai n'est jamais dans le code (voir .env.local).
+const PASSWORD = 'test-motdepasse';
+const login = (user, password) => authenticate(user, password, PASSWORD);
 
 function memoryStorage() {
   const data = new Map();
@@ -19,29 +24,34 @@ function memoryStorage() {
 }
 
 describe('authenticate', () => {
-  it('accepte tous les comptes avec le mot de passe 123', () => {
-    for (const user of USERS) expect(authenticate(user, '123')).toBe(user);
+  it('accepte tous les comptes avec le mot de passe configuré', () => {
+    for (const user of USERS) expect(login(user, PASSWORD)).toBe(user);
   });
 
   it('accepte le compte oper', () => {
-    expect(authenticate('oper', '123')).toBe('oper');
-    expect(authenticate(' OPER ', '123')).toBe('oper');
+    expect(login('oper', PASSWORD)).toBe('oper');
+    expect(login(' OPER ', PASSWORD)).toBe('oper');
   });
 
   it('tolère majuscules et espaces dans le nom', () => {
-    expect(authenticate('  Utilisateur 2 ', '123')).toBe('utilisateur2');
+    expect(login('  Utilisateur 2 ', PASSWORD)).toBe('utilisateur2');
   });
 
   it('refuse un mauvais mot de passe', () => {
-    expect(authenticate('utilisateur1', '1234')).toBeNull();
-    expect(authenticate('utilisateur1', ' 123')).toBeNull();
-    expect(authenticate('utilisateur1', 'oper')).toBeNull(); // ancien mot de passe
-    expect(authenticate('utilisateur1', '')).toBeNull();
+    expect(login('utilisateur1', `${PASSWORD}x`)).toBeNull();
+    expect(login('utilisateur1', ` ${PASSWORD}`)).toBeNull();
+    expect(login('utilisateur1', '')).toBeNull();
   });
 
   it('refuse un utilisateur inconnu', () => {
-    expect(authenticate('utilisateur4', '123')).toBeNull();
-    expect(authenticate('', '123')).toBeNull();
+    expect(login('utilisateur4', PASSWORD)).toBeNull();
+    expect(login('', PASSWORD)).toBeNull();
+  });
+
+  it('refuse tout le monde si aucun mot de passe n’est configuré', () => {
+    expect(isLoginConfigured('')).toBe(false);
+    expect(authenticate('oper', '', '')).toBeNull();
+    expect(authenticate('oper', 'nimportequoi', '')).toBeNull();
   });
 });
 
