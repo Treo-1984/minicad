@@ -22,22 +22,44 @@ import {
   writeToHandle,
 } from './core/io/fileAccess.js';
 import { displayName, parsePlan, PlanFileError, serializePlan, withPlanExtension } from './core/io/planFile.js';
-import { createDocument, elementFinder, getElement, setInfo, snapPoints } from './core/model/document.js';
+import {
+  elementFinder,
+  getElement,
+  snapPoints,
+  updateElement,
+} from './core/model/document.js';
 import { getElementType, hostIdOf } from './core/model/elementTypes.js';
 import { hitTest } from './core/model/hitTest.js';
 import {
   clipCenter,
+  commonSize,
   commonStatus,
   copyElements,
   moveElements,
   parseClip,
   pasteElements,
   removeElements,
+  setSize,
   setStatus,
+  sizeChoices,
 } from './core/model/selection.js';
 import { STATUSES } from './core/model/status.js';
 import { canRedo, canUndo, commit, createHistory, redo, undo } from './core/model/history.js';
-import { loadDocument, loadSession, saveDocument, saveSession } from './core/model/storage.js';
+import { loadProject, loadSession, saveProject, saveSession } from './core/model/storage.js';
+import {
+  addPage,
+  createProject,
+  duplicatePage,
+  getPage,
+  movePage,
+  neighbourPageId,
+  pageDoc,
+  removePage,
+  renamePage,
+  setPageDoc,
+  setProjectInfo,
+} from './core/model/project.js';
+import { createPageTabs } from './core/ui/pageTabs.js';
 import { eraseTool } from './core/tools/eraseTool.js';
 import {
   defaultOptions,
@@ -85,6 +107,16 @@ const selectionTool = {
       // Seulement si la sélection contient un élément qui porte un statut.
       shownWhen: (values) => values.statusable === true,
     },
+    {
+      // Hauteur des textes, notes et annotations sélectionnés ; la liste est
+      // celle du type sélectionné (remplie par setSelection).
+      kind: 'length',
+      id: 'size',
+      label: 'Hauteur',
+      values: [],
+      default: null,
+      shownWhen: (values) => values.sizable === true,
+    },
   ],
   click() {},
 };
@@ -95,6 +127,7 @@ registerCommonTool(eraseTool);
 const ZOOM_SENSITIVITY = 0.0015;
 const SNAP_PX = 10; // rayon d'accrochage aux extrémités, en pixels
 const HIT_PX = 8; //   tolérance de sélection, en pixels
+const HANDLE_PX = 8; // rayon de prise d'une poignée de redimensionnement, en pixels
 const DRAG_PX = 4; //  déplacement minimal avant qu'un clic devienne un glisser
 const CLIPBOARD_KEY = 'minicad.clipboard';
 const NAV_HINT = 'Molette : zoom · Bouton du milieu ou Espace + glisser : déplacer';
@@ -116,7 +149,7 @@ const btnRedo = document.getElementById('btn-redo');
 // --- État de l'application -------------------------------------------------
 
 // Copie de travail restaurée depuis le navigateur (survit au rechargement).
-const restoredDoc = loadDocument(localStorage);
+const restoredProject = loadProject(localStorage);
 const restoredSession = loadSession(localStorage);
 const firstDomain = getDomains()[0];
 
@@ -130,16 +163,20 @@ const state = {
   spaceDown: false,
   shiftDown: false,
 
-  history: createHistory(restoredDoc),
+  /** Historique d'annulation : des projets entiers (toutes les pages). */
+  history: createHistory(restoredProject),
+  /** Page affichée. */
+  pageId: restoredProject.pages[0].id,
   /** Nom du fichier ouvert (avec extension), ou null pour un plan sans titre. */
   fileName: restoredSession.fileName,
   /** Accès au fichier sur le disque (Chrome/Edge), pour réenregistrer sans redemander. */
   fileHandle: null,
   // Un plan sans titre qui contient des éléments n'a jamais été enregistré.
-  savedDoc:
-    restoredSession.dirty || (!restoredSession.fileName && restoredDoc.elements.length > 0)
+  savedProject:
+    restoredSession.dirty ||
+    (!restoredSession.fileName && restoredProject.pages.some((page) => page.doc.elements.length > 0))
       ? null
-      : restoredDoc,
+      : restoredProject,
   /** Une boîte de dialogue de fichier est ouverte. */
   busy: false,
 
@@ -160,7 +197,9 @@ const state = {
   dragDoc: null,
 };
 
-const currentDoc = () => state.history.present;
+const currentProject = () => state.history.present;
+/** Plan de la page affichée : c'est sur lui que travaillent tous les outils. */
+const currentDoc = () => pageDoc(currentProject(), state.pageId);
 
 /** « Outil » en vigueur quand rien n'est choisi (après Échap) : un clic ne fait rien. */
 const NO_TOOL = {
@@ -245,7 +284,9 @@ function toolContext() {
 
 // --- Saisie de texte sur le plan -------------------------------------------
 
-const textEditor = createTextEditor(document.querySelector('.drawing'));
+const textEditor = createTextEditor(document.querySelector('.drawing'), {
+  onInput: () => requestRender(),
+});
 
 /**
  * Ouvre l'éditeur de texte pour un outil. À la fermeture, l'outil reçoit le
@@ -265,30 +306,121 @@ function editText(request, done) {
 // --- Modifications du plan -------------------------------------------------
 
 /** Le plan a-t-il changé depuis le dernier enregistrement ? */
-const isDirty = () => currentDoc() !== state.savedDoc;
+const isDirty = () => currentProject() !== state.savedProject;
 
 /** Garde la copie de travail dans le navigateur. */
 function persist() {
-  saveDocument(localStorage, currentDoc());
+  saveProject(localStorage, currentProject());
   saveSession(localStorage, { fileName: state.fileName, dirty: isDirty() });
 }
 
+/** Modifie le plan de la page affichée (une étape d'annulation). */
 function applyChange(nextDoc) {
   if (nextDoc === currentDoc()) return;
-  state.history = commit(state.history, nextDoc);
+  applyProject(setPageDoc(currentProject(), state.pageId, nextDoc));
+}
+
+/** Modifie le projet (pages, cartouche…) : une étape d'annulation. */
+function applyProject(nextProject) {
+  if (nextProject === currentProject()) return;
+  state.history = commit(state.history, nextProject);
   pruneSelection();
   persist();
+  refreshPageTabs();
   requestRender();
 }
 
 function setHistory(next) {
   if (next === state.history) return;
+  const before = currentProject();
   state.history = next;
   state.toolSession = {};
   cancelDrag();
+  followUndo(before, currentProject());
   pruneSelection();
   persist();
+  refreshPageTabs();
   requestRender();
+}
+
+/**
+ * Après Annuler / Rétablir : si la page affichée n'existe plus, ou si le
+ * changement porte sur une autre page, on affiche la page concernée.
+ */
+function followUndo(before, after) {
+  const changed = after.pages.find((page) => getPage(before, page.id)?.doc !== page.doc);
+  const visible = getPage(after, state.pageId);
+  if (!visible) {
+    showPage(changed?.id ?? after.pages[0].id);
+  } else if (changed && changed.id !== state.pageId && getPage(before, state.pageId)?.doc === visible.doc) {
+    showPage(changed.id);
+  }
+}
+
+// --- Pages du projet (onglets en bas, comme Excel) ----------------------------
+
+const pageTabs = createPageTabs(document.getElementById('page-tabs'), {
+  onSelect: selectPage,
+  onAdd() {
+    const { project, pageId } = addPage(currentProject(), { afterId: state.pageId });
+    if (pageId === null) return window.alert('Nombre maximal de pages atteint.');
+    applyProject(project);
+    selectPage(pageId);
+  },
+  onRename(id) {
+    const page = getPage(currentProject(), id);
+    if (!page) return;
+    const name = window.prompt('Nom de la page', page.name);
+    if (name != null) applyProject(renamePage(currentProject(), id, name));
+  },
+  onDuplicate(id) {
+    const { project, pageId } = duplicatePage(currentProject(), id);
+    if (pageId === null) return window.alert('Nombre maximal de pages atteint.');
+    applyProject(project);
+    selectPage(pageId);
+  },
+  onMove: (id, step) => applyProject(movePage(currentProject(), id, step)),
+  onDelete(id) {
+    const project = currentProject();
+    const page = getPage(project, id);
+    if (!page || project.pages.length <= 1) return;
+    const what = page.doc.elements.length > 0 ? ' et tout son dessin' : '';
+    if (!window.confirm(`Supprimer la page « ${page.name} »${what} ? (Ctrl+Z pour annuler)`)) return;
+    const next = neighbourPageId(project, id);
+    if (id === state.pageId) showPage(next);
+    applyProject(removePage(project, id));
+  },
+});
+
+function refreshPageTabs() {
+  pageTabs.update(currentProject().pages, state.pageId);
+}
+refreshPageTabs();
+
+/** Affiche une page sans rien modifier (la saisie en cours est d'abord validée). */
+function showPage(pageId) {
+  if (pageId === state.pageId || !getPage(currentProject(), pageId)) return;
+  if (textEditor.isOpen()) textEditor.commit();
+  cancelDrag();
+  state.toolSession = {};
+  state.pageId = pageId;
+  state.selection = [];
+}
+
+function selectPage(pageId) {
+  if (pageId === state.pageId) return;
+  showPage(pageId);
+  setSelection([]);
+  refreshPageTabs();
+  requestRender();
+}
+
+/** Page voisine (-1 : à gauche, 1 : à droite), pour Ctrl+PgPréc / PgSuiv. */
+function stepPage(step) {
+  const pages = currentProject().pages;
+  const index = pages.findIndex((p) => p.id === state.pageId);
+  const target = pages[index + step];
+  if (target) selectPage(target.id);
 }
 
 // --- Sélection, déplacement, copier-coller -----------------------------------
@@ -300,6 +432,10 @@ function setSelection(ids) {
   const options = optionsOf(selectionTool);
   options.status = commonStatus(doc, ids);
   options.statusable = ids.some((id) => getElementType(getElement(doc, id)?.type)?.statusable);
+  const sizes = sizeChoices(doc, ids);
+  selectionTool.options.find((o) => o.id === 'size').values = sizes ?? [];
+  options.sizable = sizes !== null;
+  options.size = commonSize(doc, ids);
   if (state.toolId === selectionTool.id) refreshRibbon();
   requestRender();
 }
@@ -416,11 +552,42 @@ function dragDelta(drag, input) {
   return { x: target.x - from.x, y: target.y - from.y };
 }
 
+/**
+ * Poignée de redimensionnement de la sélection (ex. bord droit d'un bloc de
+ * notes) : seulement si un seul élément est sélectionné et que son type en
+ * déclare une. @returns {{ id: number, point: Point } | null}
+ */
+function resizeHandleOf(doc) {
+  if (state.selection.length !== 1) return null;
+  const element = getElement(doc, state.selection[0]);
+  const point = element ? getElementType(element.type)?.resizeHandle?.(element) : null;
+  return point ? { id: element.id, point } : null;
+}
+
+/** Le pointeur est-il sur la poignée de redimensionnement ? */
+function isOverHandle(doc) {
+  const handle = resizeHandleOf(doc);
+  if (!handle || !state.pointerScreen) return false;
+  const p = worldToScreen(state.viewport, handle.point);
+  return Math.hypot(p.x - state.pointerScreen.x, p.y - state.pointerScreen.y) <= HANDLE_PX;
+}
+
 /** Début d'un clic ou d'un glisser avec l'outil Sélection. */
 function beginSelectGesture(event) {
   const input = pointerInput();
   if (!input) return;
   const doc = currentDoc();
+  if (isOverHandle(doc)) {
+    state.drag = {
+      pointerId: event.pointerId,
+      startScreen: state.pointerScreen,
+      moved: false,
+      kind: 'resize',
+      id: state.selection[0],
+    };
+    svg.setPointerCapture(event.pointerId);
+    return;
+  }
   const id = hitTest(doc, input.raw, HIT_PX / state.viewport.scale);
   const base = { pointerId: event.pointerId, startScreen: state.pointerScreen, moved: false };
 
@@ -460,13 +627,18 @@ function updateDrag() {
   }
   if (drag.kind === 'move') {
     state.dragDoc = moveElements(currentDoc(), state.selection, dragDelta(drag, input));
+  } else if (drag.kind === 'resize') {
+    const doc = currentDoc();
+    const element = getElement(doc, drag.id);
+    const resize = element ? getElementType(element.type)?.resize : null;
+    if (resize) state.dragDoc = updateElement(doc, drag.id, resize(element, input.raw));
   }
 }
 
 function endDrag(event) {
   const { drag } = state;
   if (!drag || drag.pointerId !== event.pointerId) return;
-  if (drag.kind === 'move') {
+  if (drag.kind === 'move' || drag.kind === 'resize') {
     const moved = state.dragDoc;
     state.drag = null;
     state.dragDoc = null;
@@ -580,29 +752,39 @@ function setOption(optionId, value) {
     setSelection(state.selection);
     return;
   }
+  if (tool === selectionTool && optionId === 'size') {
+    // La hauteur choisie s'applique aux textes et notes sélectionnés.
+    applyChange(setSize(currentDoc(), state.selection, value));
+    setSelection(state.selection);
+    return;
+  }
   optionsOf(tool)[optionId] = value;
   refreshRibbon();
 }
 
 // --- Cartouche (nom du projet, adresse) --------------------------------------
 
+// Commun à toutes les pages du projet.
 const titleBlock = createTitleBlock(document.getElementById('title-block'), (fields) =>
-  applyChange(setInfo(currentDoc(), fields)),
+  applyProject(setProjectInfo(currentProject(), fields)),
 );
 
 // --- Fichiers : nouveau, ouvrir, enregistrer -------------------------------
 
-/** Remplace le plan courant ; l'historique d'annulation repart à zéro. */
-function loadPlan(doc, fileName, fileHandle) {
-  state.history = createHistory(doc);
-  state.savedDoc = doc;
+/** Remplace le projet courant ; l'historique d'annulation repart à zéro. */
+function loadPlan(project, fileName, fileHandle) {
+  if (textEditor.isOpen()) textEditor.commit();
+  state.history = createHistory(project);
+  state.savedProject = project;
+  state.pageId = project.pages[0].id;
   state.fileName = fileName;
   state.fileHandle = fileHandle;
   state.toolSession = {};
   cancelDrag();
   setSelection([]);
-  state.viewport = centerOn(state.viewport, planCenter(doc), state.size.width, state.size.height);
+  state.viewport = centerOn(state.viewport, planCenter(currentDoc()), state.size.width, state.size.height);
   persist();
+  refreshPageTabs();
   requestRender();
 }
 
@@ -639,7 +821,7 @@ async function exclusive(task) {
 
 function newPlan() {
   if (state.busy || !confirmDiscard()) return;
-  loadPlan(createDocument(), null, null);
+  loadPlan(createProject(), null, null);
 }
 
 function openPlan() {
@@ -655,8 +837,8 @@ function openPlan() {
     if (!picked) return; // annulé
 
     try {
-      const { doc, skipped } = parsePlan(picked.text);
-      loadPlan(doc, picked.name, picked.handle);
+      const { project, skipped } = parsePlan(picked.text);
+      loadPlan(project, picked.name, picked.handle);
       if (skipped > 0) {
         window.alert(`${skipped} élément(s) invalide(s) du fichier ont été ignorés.`);
       }
@@ -671,8 +853,8 @@ function openPlan() {
 function savePlan(saveAs) {
   return exclusive(async () => {
     state.toolSession = {};
-    const doc = currentDoc(); // la version effectivement écrite
-    const text = serializePlan(doc);
+    const project = currentProject(); // la version effectivement écrite
+    const text = serializePlan(project);
     const suggestedName = withPlanExtension(displayName(state.fileName));
 
     try {
@@ -691,7 +873,7 @@ function savePlan(saveAs) {
       return;
     }
 
-    state.savedDoc = doc;
+    state.savedProject = project;
     persist();
   });
 }
@@ -754,6 +936,8 @@ function openPrintDialog() {
       bounds,
       scale: selectedScale(bounds),
       date: formatDate(new Date()),
+      // Le nom de la page n'est ajouté que si le projet en a plusieurs.
+      page: currentProject().pages.length > 1 ? getPage(currentProject(), state.pageId)?.name : '',
     });
     // Laisse le navigateur fermer la fenêtre avant d'ouvrir l'impression.
     setTimeout(() => window.print(), 50);
@@ -820,6 +1004,12 @@ function drawSelection() {
     const thick = node.getAttribute('vector-effect') === 'none';
     const half = thick ? (Number(node.getAttribute('stroke-width')) * state.viewport.scale) / 2 : 0;
     nodes.push(screenRect('selection-box', nodeRect(node), 4 + half));
+  }
+  // Poignée de redimensionnement (bloc de notes seul sélectionné).
+  const handle = resizeHandleOf(state.dragDoc ?? currentDoc());
+  if (handle) {
+    const p = worldToScreen(state.viewport, handle.point);
+    nodes.push(screenRect('resize-handle', { x0: p.x, y0: p.y, x1: p.x, y1: p.y }, 5));
   }
   const { drag } = state;
   if (drag?.kind === 'band' && drag.moved && state.pointerScreen) {
@@ -910,10 +1100,15 @@ function render() {
   drawSnapMarker(tool, state.drag ? null : ctx?.input);
   drawPreview(tool, ctx);
   plan.highlight(ctx ? (tool.highlight?.(ctx) ?? null) : null);
+  plan.hide(textEditor.replaces());
   drawSelection();
   const overItem =
     tool === selectionTool && ctx !== null && !state.drag && hitTest(doc, ctx.input.raw, ctx.tolerance) !== null;
   svg.classList.toggle('is-over-item', overItem);
+  svg.classList.toggle(
+    'is-over-handle',
+    tool === selectionTool && (state.drag?.kind === 'resize' || (!state.drag && isOverHandle(doc))),
+  );
 
   const cursor = ctx ? (tool.snaps ? ctx.input.point : ctx.input.raw) : null;
   statusX.value = cursor ? formatLength(cursor.x, unitSystem) : '—';
@@ -1062,7 +1257,10 @@ window.addEventListener('keydown', (event) => {
 
   if (event.ctrlKey || event.metaKey) {
     const key = event.key.toLowerCase();
-    if (key === 'z' && !event.shiftKey) {
+    if (event.key === 'PageUp' || event.key === 'PageDown') {
+      event.preventDefault(); // Ctrl+PgPréc / PgSuiv : page précédente / suivante
+      stepPage(event.key === 'PageUp' ? -1 : 1);
+    } else if (key === 'z' && !event.shiftKey) {
       event.preventDefault();
       setHistory(undo(state.history));
     } else if (key === 'y' || (key === 'z' && event.shiftKey)) {

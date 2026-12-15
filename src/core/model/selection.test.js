@@ -13,7 +13,10 @@ import {
   parseClip,
   pasteElements,
   removeElements,
+  setSize,
   setStatus,
+  sizeChoices,
+  commonSize,
 } from './selection.js';
 
 function plan() {
@@ -110,5 +113,21 @@ describe('supprimer et statut', () => {
     const doc = parseDocument(old);
     expect(doc.elements).toHaveLength(1);
     expect(commonStatus(doc, [1])).toBe('new');
+  });
+});
+
+describe('hauteur', () => {
+  it('redimensionne les blocs de notes sélectionnés, pas les autres éléments', () => {
+    let doc = addNotes(createDocument(), { at: { x: 0, y: 0 }, title: 'NOTES', text: 'A\nB', size: 6 * 25.4 });
+    doc = addDevice(doc, { type: 'thermostat', at: { x: 5000, y: 0 } });
+    const [notes, thermostat] = doc.elements;
+    const ids = [notes.id, thermostat.id];
+    expect(sizeChoices(doc, ids)).toContain(6 * 25.4);
+    expect(sizeChoices(doc, [thermostat.id])).toBe(null);
+    expect(commonSize(doc, ids)).toBe(6 * 25.4);
+    const next = setSize(doc, ids, 12 * 25.4);
+    expect(getElement(next, notes.id).size).toBe(12 * 25.4);
+    expect(getElement(next, thermostat.id)).toEqual(thermostat);
+    expect(setSize(next, ids, 12 * 25.4)).toBe(next);
   });
 });

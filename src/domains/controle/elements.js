@@ -20,6 +20,7 @@ import {
   renderVav,
   renderWire,
 } from './render.js';
+import { renameEdit } from '../../core/tools/rename.js';
 
 /** Couches : le câblage sous les blocs, tout le domaine au-dessus de l'architecture. */
 const WIRE_LAYER = 40;
@@ -37,6 +38,8 @@ function deviceType(type, render, extra = {}) {
     distance: deviceDistance,
     snapPoints: deviceSnapPoints,
     render,
+    // Double-clic (Sélection) : renuméroter (TH-3…), doublons permis.
+    edit: renameEdit('tag', 'Étiquette'),
     ...extra,
   };
 }
@@ -53,7 +56,7 @@ export const controlElementTypes = [
     render: renderWire,
   },
   deviceType(CtrlType.SENSOR, renderSensor),
-  deviceType(CtrlType.THERMOSTAT, renderThermostat),
+  deviceType(CtrlType.THERMOSTAT, renderThermostat, { edit: renameEdit('tag', 'Numéro du thermostat') }),
   deviceType(CtrlType.CONTROLLER, renderController),
   deviceType(CtrlType.VAV, renderVav, { snapPoints: (e) => [e.at, vavInletPoint(e)] }),
   deviceType(CtrlType.DAMPER, renderDamper),

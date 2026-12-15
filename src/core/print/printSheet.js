@@ -71,6 +71,10 @@ function titleBlock(info, scaleLabel, date) {
   return g;
 }
 
+/** Nom du projet suivi de la page imprimée (« Bureau 204 — Démolition »). */
+const withPage = (info, page) =>
+  page ? { ...info, project: info.project ? `${info.project} — ${page}` : page } : info;
+
 /**
  * Construit la feuille dans container (remplace son contenu).
  * @param {HTMLElement} container
@@ -78,9 +82,10 @@ function titleBlock(info, scaleLabel, date) {
  * @param {import('../model/document.js').PlanDocument} sheet.doc
  * @param {{ x: number, y: number, width: number, height: number }} sheet.bounds  étendue du plan (mm réels)
  * @param {{ label: string, ratio: number }} sheet.scale
+ * @param {string} [sheet.page]  nom de la page, ajouté au nom du projet
  * @param {string} sheet.date
  */
-export function renderPrintSheet(container, { doc, bounds, scale, date }) {
+export function renderPrintSheet(container, { doc, bounds, scale, date, page = '' }) {
   const { width, height, margin } = SHEET;
   const svg = svgElement('svg', {
     class: 'sheet',
@@ -112,7 +117,7 @@ export function renderPrintSheet(container, { doc, bounds, scale, date }) {
       height: height - 2 * margin,
       ...NON_SCALING,
     }),
-    titleBlock(doc.info ?? { project: '', address: '' }, scale.label, date),
+    titleBlock(withPage(doc.info ?? { project: '', address: '' }, page), scale.label, date),
   );
   container.replaceChildren(svg);
 }

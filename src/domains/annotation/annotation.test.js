@@ -11,8 +11,13 @@ import {
   annotationAt,
   AnnotType,
   cleanText,
+  editingNumbers,
   leaderLayout,
   noteNumberAt,
+  notesLayout,
+  notesResize,
+  notesResizeHandle,
+  wrapLine,
   numberedNotes,
   textDistance,
 } from './model.js';
@@ -83,6 +88,39 @@ describe('numberedNotes', () => {
       '',
       '2. Vérifier le VAV',
     ]);
+  });
+});
+
+describe('saisie d’un bloc de notes', () => {
+  it('numérote déjà la ligne commencée après Entrée', () => {
+    expect(editingNumbers('')).toEqual(['1.']);
+    expect(editingNumbers('Isoler les gaines\n')).toEqual(['1.', '2.']);
+    expect(editingNumbers('A\n\nB')).toEqual(['1.', '', '2.']);
+  });
+
+  it('montre le cadre numéroté qui suit le texte tapé', () => {
+    const h = harness('notes');
+    h.click(0, 0);
+    const { request } = h.editor;
+    expect(request.list).toBe(true);
+    const [preview] = request.preview('Première\nDeuxième');
+    expect(preview).toMatchObject({ type: AnnotType.NOTES, text: 'Première\nDeuxième', editing: true });
+    // Le texte se tape après la colonne des numéros, plus loin à partir de 10.
+    const one = request.at('A').x;
+    const ten = request.at('1\n2\n3\n4\n5\n6\n7\n8\n9\n10').x;
+    expect(one).toBeGreaterThan(0);
+    expect(ten).toBeGreaterThan(one);
+    h.type('Première\nDeuxième');
+    expect(numberedNotes(h.doc.elements[0].text)).toEqual(['1. Première', '2. Deuxième']);
+  });
+
+  it('masque le bloc modifié pendant la saisie', () => {
+    const h = harness('notes');
+    h.click(0, 0);
+    h.type('Une note');
+    const id = h.doc.elements[0].id;
+    h.click(50, 50);
+    expect(h.editor.request.replaces).toBe(id);
   });
 });
 
@@ -269,5 +307,59 @@ describe('repère de note', () => {
     const h = harness('notes');
     h.click(0, 0);
     expect(h.editor.request.list).toBe(true);
+  });
+});
+
+describe('largeur d’un bloc de notes', () => {
+  const block = (width) => ({
+    type: AnnotType.NOTES,
+    at: { x: 0, y: 0 },
+    title: 'NOTES',
+    size: 100,
+    text: 'Isoler toutes les gaines de soufflage dans les combles\nVérifier le VAV',
+    ...(width ? { width } : {}),
+  });
+
+  it('coupe une note entre les mots, et un mot trop long', () => {
+    expect(wrapLine('un deux trois quatre', 9)).toEqual(['un deux', 'trois', 'quatre']);
+    expect(wrapLine('abcdefghij', 4)).toEqual(['abcd', 'efgh', 'ij']);
+    expect(wrapLine('court', Infinity)).toEqual(['court']);
+  });
+
+  it('sans largeur, une rangée par note ; plus étroit, le bloc s’allonge vers le bas', () => {
+    const auto = notesLayout(block());
+    expect(auto.rows.map((r) => r.number)).toEqual(['1.', '2.']);
+    const narrow = notesLayout(block(2000));
+    expect(narrow.width).toBe(2000);
+    expect(narrow.width).toBeLessThan(auto.width);
+    expect(narrow.rows.length).toBeGreaterThan(2);
+    expect(narrow.height).toBeGreaterThan(auto.height);
+    // Les rangées suivantes d'une note n'ont pas de numéro mais gardent la note.
+    expect(narrow.rows[1]).toMatchObject({ number: '', note: 1 });
+    expect(narrow.rows.at(-1)).toMatchObject({ note: 2 });
+  });
+
+  it('la poignée suit le bord droit et la largeur a un minimum', () => {
+    const e = block(2000);
+    expect(notesResizeHandle(e).x).toBe(2000);
+    expect(notesResize(e, { x: 3000, y: 0 })).toEqual({ width: 3000 });
+    const tiny = notesResize(e, { x: 10, y: 0 }).width;
+    expect(tiny).toBe(notesLayout(e).minWidth);
+    expect(notesLayout({ ...e, width: 1 }).width).toBe(notesLayout(e).minWidth);
+  });
+
+  it('le repère de note retrouve la bonne note sur une rangée coupée', () => {
+    const e = block(2000);
+    const { padding, titleHeight, rows } = notesLayout(e);
+    const rowY = (i) => padding * 0.6 + titleHeight + (i + 0.5) * 100 * 1.4;
+    expect(noteNumberAt(e, { x: 500, y: rowY(1) })).toBe(1);
+    expect(noteNumberAt(e, { x: 500, y: rowY(rows.length - 1) })).toBe(2);
+  });
+
+  it('un fichier avec une largeur invalide est refusé', () => {
+    const valid = getElementType(AnnotType.NOTES).isValid;
+    expect(valid(block(2000))).toBe(true);
+    expect(valid(block())).toBe(true);
+    expect(valid({ ...block(), width: -5 })).toBe(false);
   });
 });

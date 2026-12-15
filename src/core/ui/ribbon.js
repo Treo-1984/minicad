@@ -79,14 +79,22 @@ export function createRibbon(parts, handlers) {
   }
 
   function lengthField(option, value, unitSystem) {
+    // Valeur hors liste (sélection aux valeurs différentes, ancien plan) :
+    // une première ligne la montre, pour que tout choix déclenche un changement.
+    const other = option.values.includes(value)
+      ? []
+      : [element('option', { value: '', disabled: '' }, [value > 0 ? formatLength(value, unitSystem) : '(différentes)'])];
+    other.forEach((opt) => {
+      opt.selected = true;
+    });
     const select = element(
       'select',
       {},
-      option.values.map((mm) => {
+      other.concat(option.values.map((mm) => {
         const opt = element('option', { value: String(mm) }, [formatLength(mm, unitSystem)]);
         opt.selected = mm === value;
         return opt;
-      }),
+      })),
     );
     select.addEventListener('change', () => {
       select.blur();

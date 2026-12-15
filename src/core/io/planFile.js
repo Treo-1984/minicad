@@ -1,8 +1,12 @@
 /**
  * Format des fichiers de plan (.minicad) : du JSON lisible.
  *
- *   { "format": "minicad-plan", "version": 1, "nextId": 7,
- *     "info": { "project": "…", "address": "…" }, "elements": [...] }
+ *   { "format": "minicad-plan", "version": 2,
+ *     "info": { "project": "…", "address": "…" }, "nextPageId": 3,
+ *     "pages": [{ "id": 1, "name": "Démolition", "doc": { "nextId": 7, "elements": [...] } }, …] }
+ *
+ * Version 1 (plan à une seule page, toujours lue) :
+ *   { "format": "minicad-plan", "version": 1, "nextId": 7, "info": {…}, "elements": [...] }
  *
  * info (le cartouche) est facultatif : un plan plus ancien se lit avec un
  * cartouche vide.
@@ -12,11 +16,15 @@
  */
 
 import { DOCUMENT_VERSION } from '../model/document.js';
+import { parseProject, projectData, projectFromDocument } from '../model/project.js';
 import { parseDocument } from '../model/storage.js';
 
 export const PLAN_FILE_FORMAT = 'minicad-plan';
 export const PLAN_FILE_EXTENSION = '.minicad';
 export const UNTITLED = 'Sans titre';
+
+/** Version du format : 2 = projet à plusieurs pages. */
+export const PLAN_FILE_VERSION = 2;
 
 /** Erreur de lecture d'un fichier, avec un message à montrer tel quel. */
 export class PlanFileError extends Error {
@@ -26,23 +34,24 @@ export class PlanFileError extends Error {
   }
 }
 
-/** @param {import('../model/document.js').PlanDocument} doc */
-export function serializePlan(doc) {
-  const data = {
-    format: PLAN_FILE_FORMAT,
-    version: doc.version,
-    nextId: doc.nextId,
-    info: doc.info,
-    elements: doc.elements,
-  };
+/**
+ * @param {import('../model/project.js').Project | import('../model/document.js').PlanDocument} plan
+ *        un projet, ou un plan seul (enregistré comme une page)
+ */
+export function serializePlan(plan) {
+  const project = Array.isArray(plan.pages) ? plan : projectFromDocument(plan);
+  const data = { format: PLAN_FILE_FORMAT, version: PLAN_FILE_VERSION, ...projectData(project) };
   return `${JSON.stringify(data, null, 2)}\n`;
 }
 
+const elementCount = (pages) => pages.reduce((n, p) => n + (Array.isArray(p?.doc?.elements) ? p.doc.elements.length : 0), 0);
+
 /**
- * Lit le contenu d'un fichier de plan.
+ * Lit le contenu d'un fichier de plan (version 1 : une page ; version 2 :
+ * plusieurs pages).
  * @param {string} text
- * @returns {{ doc: import('../model/document.js').PlanDocument, skipped: number }}
- *   skipped : nombre d'éléments invalides ignorés
+ * @returns {{ project: import('../model/project.js').Project, doc: object, skipped: number }}
+ *   doc : plan de la première page ; skipped : nombre d'éléments invalides ignorés
  * @throws {PlanFileError} si le fichier n'est pas un plan lisible
  */
 export function parsePlan(text) {
@@ -55,17 +64,20 @@ export function parsePlan(text) {
   if (data === null || typeof data !== 'object' || data.format !== PLAN_FILE_FORMAT) {
     throw new PlanFileError("Ce fichier n'est pas un plan minicad.");
   }
-  if (data.version !== DOCUMENT_VERSION) {
+  if (data.version !== DOCUMENT_VERSION && data.version !== PLAN_FILE_VERSION) {
     throw new PlanFileError(
       `Ce plan utilise la version ${data.version} du format, qui n'est pas prise en charge.`,
     );
   }
-  if (!Array.isArray(data.elements)) {
+  const pages = data.version === PLAN_FILE_VERSION ? data.pages : null;
+  if (data.version === PLAN_FILE_VERSION ? !Array.isArray(pages) : !Array.isArray(data.elements)) {
     throw new PlanFileError('Ce plan est endommagé : la liste des éléments est absente.');
   }
 
-  const doc = parseDocument(data);
-  return { doc, skipped: data.elements.length - doc.elements.length };
+  const project = parseProject(pages ? data : { ...data, version: DOCUMENT_VERSION }, parseDocument);
+  const read = pages ? elementCount(pages) : data.elements.length;
+  const kept = project.pages.reduce((n, p) => n + p.doc.elements.length, 0);
+  return { project, doc: project.pages[0].doc, skipped: Math.max(0, read - kept) };
 }
 
 /** Ajoute l'extension .minicad si elle manque. */
